@@ -1,0 +1,11 @@
+# Railway — NOTA: este projeto não precisa de Railway para funcionar.
+# O frontend é estático (Vercel / Netlify / GitHub Pages) e o backend/banco
+# é o Supabase (Postgres + Storage + Edge Functions).
+#
+# Se você quiser hospedar o frontend no Railway mesmo assim, use um
+# serviço estático com este comando de start:
+#   npx --yes serve -l $PORT .
+# e configure as variáveis do Supabase no painel do Railway.
+# Não há Dockerfile neste projeto porque não há servidor próprio.
+[build]
+builder = "nixpacks"

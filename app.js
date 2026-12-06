@@ -1,0 +1,595 @@
+// Sobrancelhas de Ouro — agendamento + ADM (/adm) — Supabase
+// Frontend estático. Nenhuma chave real aqui: use config.js (ver README).
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+const cfg = window.SUPABASE_CONFIG || {};
+const SUPABASE_URL = cfg.url || "";
+const SUPABASE_ANON_KEY = cfg.anonKey || "";
+const isConfigured = SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY && !SUPABASE_ANON_KEY.includes("SUA-");
+const supabase = isConfigured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+const $ = (id) => document.getElementById(id);
+const WEEKDAYS = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
+const STATUS_LABEL = { pending: "Pendente", confirmed: "Confirmado", cancelled: "Cancelado", completed: "Concluído" };
+
+let settings = { studio_name: "Sobrancelhas de Ouro", tagline: "Realce o seu olhar", whatsapp: "", address: "", instagram: "", pix_key: "", signal_percent: 0, hero_image_url: null, calendar_connected: false, calendar_account_email: "" };
+let services = [];
+let workingHours = [];
+let blockedDays = [];
+let benefits = [];
+let bookingsCache = [];
+
+let selectedService = null;
+let selectedDate = null; // Date (meio-dia local)
+let selectedTime = null; // "HH:MM"
+let calCursor = new Date(); calCursor.setDate(1);
+let lastBooking = null;
+
+// ---------- helpers ----------
+const onlyDigits = (s) => (s || "").replace(/\D/g, "");
+const fmtBRL = (cents) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const fmtDateBR = (d) => d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+const toISODate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const timeToMin = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + m; };
+const minToTime = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const waLink = (number, text) => `https://wa.me/${onlyDigits(number)}?text=${encodeURIComponent(text)}`;
+function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function show(el, on) { if (el) el.hidden = !on; }
+
+// Ponto de extensão para login: hoje o ADM é por /adm (obscuridade).
+// Para exigir login, ative o Supabase Auth e descomente a checagem abaixo.
+// async function isAdminAuthenticated() {
+//   if (!supabase) return false;
+//   const { data } = await supabase.auth.getSession();
+//   return !!data.session;
+// }
+
+// ---------- carregamento ----------
+async function loadAll() {
+  if (!supabase) return;
+  const [s, svc, wh, bd, ben] = await Promise.all([
+    supabase.from("settings").select("*").eq("id", 1).maybeSingle(),
+    supabase.from("services").select("*").eq("active", true).order("sort_order").order("name"),
+    supabase.from("working_hours").select("*").order("weekday"),
+    supabase.from("blocked_days").select("*").order("date"),
+    supabase.from("benefits").select("*").eq("active", true).order("sort_order").order("title"),
+  ]);
+  if (s.data) settings = { ...settings, ...s.data };
+  if (svc.data) services = svc.data;
+  if (wh.data) workingHours = wh.data;
+  if (bd.data) blockedDays = bd.data;
+  if (ben.data) benefits = ben.data;
+}
+
+async function loadBookingsForMonth(year, month) {
+  if (!supabase) return [];
+  const start = `${year}-${String(month + 1).padStart(2, "0")}-01`;
+  const endDate = new Date(year, month + 1, 0);
+  const end = toISODate(endDate);
+  const { data } = await supabase.from("bookings").select("*").gte("date", start).lte("date", end).in("status", ["pending", "confirmed"]);
+  bookingsCache = data || [];
+  return bookingsCache;
+}
+
+// ---------- página da cliente ----------
+function renderStudio() {
+  $("studio-name").textContent = settings.studio_name || "Sobrancelhas de Ouro";
+  $("studio-tagline").textContent = settings.tagline || "";
+  const hero = $("hero-image"), fb = $("hero-fallback");
+  if (settings.hero_image_url) { hero.src = settings.hero_image_url; hero.hidden = false; fb.hidden = true; }
+  else { hero.hidden = true; fb.hidden = false; }
+  const whats = onlyDigits(settings.whatsapp || "");
+  const talk = $("talk-studio"), fl = $("float-whats");
+  const msg = `Olá! Gostaria de falar com o ${settings.studio_name || "estúdio"}.`;
+  if (whats) { talk.href = waLink(whats, msg); fl.href = waLink(whats, msg); fl.style.display = "flex"; }
+  else { talk.href = "#"; fl.style.display = "none"; }
+  $("footer-address").textContent = settings.address || "";
+  const hoursTxt = workingHours.length
+    ? workingHours.map((h) => `${WEEKDAYS[h.weekday].slice(0, 3)}: ${h.closed ? "Fechado" : `${String(h.open_time).slice(0, 5)} às ${String(h.close_time).slice(0, 5)}`}`).join(" · ")
+    : "";
+  $("footer-hours").textContent = hoursTxt;
+}
+
+function renderServices() {
+  const list = $("services-list");
+  list.innerHTML = "";
+  show($("services-empty"), services.length === 0);
+  services.forEach((svc) => {
+    const b = document.createElement("button");
+    b.className = "service" + (selectedService && selectedService.id === svc.id ? " selected" : "");
+    b.innerHTML = `<h3>${escapeHtml(svc.name)}</h3>
+      <div class="price">${fmtBRL(svc.price_cents)}</div>
+      <div class="meta">${svc.duration_min} min</div>
+      <p class="muted">${escapeHtml(svc.description || "")}</p>
+      ${svc.included_items && svc.included_items.length ? `<ul>${svc.included_items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>` : ""}`;
+    b.onclick = () => { selectedService = svc; selectedDate = null; selectedTime = null; renderServices(); goStep(2); renderCalendar(); };
+    list.appendChild(b);
+  });
+}
+
+function renderBenefits() {
+  const card = $("benefits-card"), list = $("benefits-list");
+  show(card, benefits.length > 0);
+  list.innerHTML = "";
+  benefits.forEach((b) => {
+    const d = document.createElement("div");
+    d.className = "benefit";
+    d.innerHTML = `${b.image_url ? `<img src="${escapeHtml(b.image_url)}" alt="${escapeHtml(b.title)}">` : ""}
+      <div><h3>${escapeHtml(b.title)}</h3><p>${escapeHtml(b.description || "")}</p></div>`;
+    list.appendChild(d);
+  });
+}
+
+function goStep(n) {
+  [1, 2, 3].forEach((i) => show($(`step-${i}`), i === n));
+  show($("step-done"), false);
+  document.querySelectorAll("#steps li").forEach((li) => {
+    const s = Number(li.dataset.step);
+    li.classList.toggle("active", s === n);
+    li.classList.toggle("done", s < n);
+  });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function isBlocked(date) {
+  const iso = toISODate(date);
+  return blockedDays.some((b) => b.date === iso);
+}
+
+function computeSlots(date, svc) {
+  const wh = workingHours.find((h) => h.weekday === date.getDay());
+  if (!wh || wh.closed || !wh.open_time || !wh.close_time) return [];
+  if (isBlocked(date)) return [];
+  const open = timeToMin(wh.open_time), close = timeToMin(wh.close_time);
+  const dur = svc.duration_min || 60;
+  const iso = toISODate(date);
+  const taken = bookingsCache.filter((b) => b.date === iso).map((b) => [timeToMin(b.start_time), timeToMin(b.end_time)]);
+  const slots = [];
+  for (let t = open; t + dur <= close; t += dur) {
+    const overlap = taken.some(([s, e]) => t < e && t + dur > s);
+    if (!overlap) slots.push(minToTime(t));
+  }
+  return slots;
+}
+
+async function renderCalendar() {
+  const title = $("cal-title");
+  title.textContent = calCursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  $("selected-service-title").textContent = selectedService ? selectedService.name : "Escolha a data";
+  $("selected-service-meta").textContent = selectedService ? `${fmtBRL(selectedService.price_cents)} · ${selectedService.duration_min} min` : "";
+  await loadBookingsForMonth(calCursor.getFullYear(), calCursor.getMonth());
+  const grid = $("calendar-grid");
+  grid.innerHTML = "";
+  const year = calCursor.getFullYear(), month = calCursor.getMonth();
+  const first = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  for (let i = 0; i < first.getDay(); i++) grid.appendChild(document.createElement("span"));
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = new Date(year, month, d);
+    const btn = document.createElement("button");
+    btn.textContent = d;
+    const past = date < today;
+    btn.disabled = past || isBlocked(date);
+    if (toISODate(date) === toISODate(today)) btn.classList.add("today");
+    if (selectedDate && toISODate(date) === toISODate(selectedDate)) btn.classList.add("selected");
+    btn.onclick = () => { selectedDate = date; selectedTime = null; renderCalendar(); renderSlots(); };
+    grid.appendChild(btn);
+  }
+  renderSlots();
+}
+
+async function renderSlots() {
+  const list = $("slots-list");
+  list.innerHTML = "";
+  $("to-step-3").disabled = true;
+  if (!selectedDate || !selectedService) { show($("slots-empty"), false); $("slots-day-label").textContent = ""; return; }
+  $("slots-day-label").textContent = `— ${fmtDateBR(selectedDate)}`;
+  show($("slots-loading"), true);
+  await loadBookingsForMonth(selectedDate.getFullYear(), selectedDate.getMonth());
+  show($("slots-loading"), false);
+  const slots = computeSlots(selectedDate, selectedService);
+  show($("slots-empty"), slots.length === 0);
+  slots.forEach((t) => {
+    const b = document.createElement("button");
+    b.textContent = t;
+    if (selectedTime === t) b.classList.add("selected");
+    b.onclick = () => { selectedTime = t; renderSlots(); };
+    list.appendChild(b);
+  });
+  if (selectedTime && !slots.includes(selectedTime)) selectedTime = null;
+  $("to-step-3").disabled = !selectedTime;
+}
+
+function renderSummary() {
+  if (!selectedService || !selectedDate || !selectedTime) return;
+  const signal = Math.round(selectedService.price_cents * (settings.signal_percent || 0) / 100);
+  $("booking-summary").innerHTML = `<strong>${escapeHtml(selectedService.name)}</strong><br>
+    ${fmtDateBR(selectedDate)} às ${selectedTime} · ${selectedService.duration_min} min<br>
+    Total: <strong>${fmtBRL(selectedService.price_cents)}</strong>${signal ? `<br>Sinal via Pix: <strong>${fmtBRL(signal)}</strong> (restante no dia)` : ""}`;
+}
+
+async function syncCalendar(booking) {
+  // Tenta a Edge Function; se não estiver configurada, não falha o agendamento.
+  if (!supabase || !settings.calendar_connected) return { synced: false, reason: "Google Agenda não conectado" };
+  try {
+    const { data, error } = await supabase.functions.invoke("create-calendar-event", {
+      body: { booking, studio: { name: settings.studio_name, address: settings.address } },
+    });
+    if (error) throw error;
+    if (data && data.eventId) return { synced: true, eventId: data.eventId };
+    return { synced: false, reason: (data && data.reason) || "Função sem evento" };
+  } catch (e) { return { synced: false, reason: String(e.message || e) }; }
+}
+
+async function submitBooking() {
+  const err = $("form-error");
+  const name = $("f-name").value.trim();
+  const whats = onlyDigits($("f-whats").value);
+  const cpf = onlyDigits($("f-cpf").value);
+  const fail = (m) => { err.textContent = m; show(err, true); };
+  show(err, false);
+  if (!selectedService || !selectedDate || !selectedTime) return fail("Escolha o procedimento, a data e o horário.");
+  if (name.length < 2) return fail("Informe seu nome.");
+  if (whats.length < 10) return fail("Informe um WhatsApp válido com DDD.");
+  if (cpf.length !== 11) return fail("Informe o CPF com 11 dígitos.");
+  if (!supabase) return fail("Supabase não configurado. Configure o config.js (ver README).");
+
+  const btn = $("confirm-booking");
+  btn.disabled = true; btn.textContent = "Confirmando…";
+  try {
+    // Cliente (upsert por WhatsApp)
+    let clientId = null;
+    const { data: existing } = await supabase.from("clients").select("id").eq("whatsapp", whats).maybeSingle();
+    if (existing) {
+      clientId = existing.id;
+      await supabase.from("clients").update({ name, cpf }).eq("id", clientId);
+    } else {
+      const { data: created } = await supabase.from("clients").insert({ name, whatsapp: whats, cpf }).select("id").single();
+      clientId = created ? created.id : null;
+    }
+    const startMin = timeToMin(selectedTime);
+    const endMin = startMin + (selectedService.duration_min || 60);
+    const signal = Math.round(selectedService.price_cents * (settings.signal_percent || 0) / 100);
+    const { data: booking, error } = await supabase.from("bookings").insert({
+      client_id: clientId, service_id: selectedService.id,
+      client_name: name, client_whatsapp: whats, client_cpf: cpf,
+      service_name: selectedService.name, price_cents: selectedService.price_cents,
+      duration_min: selectedService.duration_min,
+      date: toISODate(selectedDate), start_time: selectedTime, end_time: minToTime(endMin),
+      status: "pending", signal_cents: signal, calendar_synced: false,
+    }).select("*").single();
+    if (error) throw error;
+
+    const sync = await syncCalendar(booking);
+    if (sync.synced) {
+      await supabase.from("bookings").update({ calendar_synced: true, calendar_event_id: sync.eventId }).eq("id", booking.id);
+      booking.calendar_synced = true;
+    }
+    lastBooking = booking;
+
+    [1, 2, 3].forEach((i) => show($(`step-${i}`), false));
+    show($("step-done"), true);
+    $("done-summary").innerHTML = `<strong>${escapeHtml(name)}</strong><br>${escapeHtml(selectedService.name)}<br>${fmtDateBR(selectedDate)} às ${selectedTime}<br>Total: <strong>${fmtBRL(selectedService.price_cents)}</strong>`;
+    const sigEl = $("done-signal");
+    if (signal) { sigEl.textContent = `Sinal via Pix: ${fmtBRL(signal)}${settings.pix_key ? ` — chave Pix: ${settings.pix_key}` : ""}. O restante é pago no dia.`; show(sigEl, true); }
+    else show(sigEl, false);
+    $("done-sync").textContent = booking.calendar_synced ? "✓ Sincronizado com o Google Agenda." : "Agendamento salvo. Google Agenda: não sincronizado (verifique a conexão no painel ADM).";
+    const studioWhats = onlyDigits(settings.whatsapp || "");
+    const msg = `Olá! Sou ${name}, acabei de agendar ${selectedService.name} para ${fmtDateBR(selectedDate)} às ${selectedTime}. Pode confirmar, por favor?`;
+    $("done-whats").href = studioWhats ? waLink(studioWhats, msg) : "#";
+    await loadBookingsForMonth(selectedDate.getFullYear(), selectedDate.getMonth());
+  } catch (e) {
+    fail("Não foi possível confirmar: " + (e.message || e) + ". Tente outro horário.");
+  } finally {
+    btn.disabled = false; btn.textContent = "Confirmar agendamento";
+  }
+}
+
+// ---------- ADM ----------
+function isAdminRoute() {
+  return window.location.pathname.replace(/\/$/, "").endsWith("/adm") || window.location.hash === "#/adm" || window.location.hash === "#adm";
+}
+function showAdmin(on) {
+  show($("view-booking"), !on);
+  show($("view-admin"), on);
+  if (on) loadAdmin();
+}
+function switchTab(name) {
+  document.querySelectorAll("#admin-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".admin-tab").forEach((s) => show(s, s.id === `tab-${name}`));
+}
+
+async function uploadImage(file) {
+  if (!supabase || !file) return null;
+  const path = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+  const { error } = await supabase.storage.from("studio-images").upload(path, file, { upsert: true });
+  if (error) throw error;
+  const { data } = supabase.storage.from("studio-images").getPublicUrl(path);
+  return data.publicUrl;
+}
+
+async function loadAdmin() {
+  if (!supabase) { show($("admin-config-warning"), true); return; }
+  show($("admin-config-warning"), false);
+  await loadAdminBookings();
+  await loadAdminServices();
+  await loadAdminHours();
+  await loadAdminBenefits();
+  fillStudioForm();
+  renderCalendarAdmin();
+}
+
+async function loadAdminBookings() {
+  const dateInput = $("admin-bookings-date");
+  if (!dateInput.value) dateInput.value = toISODate(new Date());
+  const status = $("admin-bookings-status").value;
+  let q = supabase.from("bookings").select("*").eq("date", dateInput.value).order("start_time");
+  if (status) q = q.eq("status", status);
+  const { data } = await q;
+  const list = $("admin-bookings-list");
+  list.innerHTML = "";
+  if (!data || !data.length) { list.innerHTML = `<p class="muted">Nenhum agendamento neste dia.</p>`; return; }
+  data.forEach((b) => {
+    const d = document.createElement("div");
+    d.className = "admin-item";
+    d.innerHTML = `<div><strong>${escapeHtml(b.client_name)}</strong> — ${escapeHtml(b.service_name)}<br>
+      ${b.start_time.slice(0, 5)} às ${b.end_time.slice(0, 5)} · ${fmtBRL(b.price_cents)}<br>
+      <span class="badge ${b.status}">${STATUS_LABEL[b.status] || b.status}</span>
+      <span class="badge ${b.calendar_synced ? "synced" : "not-synced"}">${b.calendar_synced ? "✓ Google Agenda" : "não sincronizado"}</span><br>
+      <span class="muted">${escapeHtml(b.client_whatsapp)}${b.client_cpf ? ` · CPF ${escapeHtml(b.client_cpf)}` : ""}</span></div>
+      <div class="actions">
+        <select data-id="${b.id}" class="booking-status">
+          ${Object.entries(STATUS_LABEL).map(([v, l]) => `<option value="${v}" ${b.status === v ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
+        <a href="${waLink(b.client_whatsapp, `Olá ${b.client_name}! Sobre seu agendamento de ${b.service_name} em ${b.date} às ${b.start_time.slice(0, 5)}.`)}" target="_blank" rel="noopener"><button>WhatsApp</button></a>
+      </div>`;
+    list.appendChild(d);
+  });
+  list.querySelectorAll(".booking-status").forEach((sel) => {
+    sel.onchange = async () => {
+      await supabase.from("bookings").update({ status: sel.value }).eq("id", sel.dataset.id);
+      loadAdminBookings();
+    };
+  });
+}
+
+async function loadAdminServices() {
+  const { data } = await supabase.from("services").select("*").order("sort_order").order("name");
+  const list = $("admin-services-list");
+  list.innerHTML = "";
+  (data || []).forEach((svc) => {
+    const d = document.createElement("div");
+    d.className = "admin-item";
+    d.innerHTML = `<div><strong>${escapeHtml(svc.name)}</strong> — ${fmtBRL(svc.price_cents)} · ${svc.duration_min} min ${svc.active ? "" : "(inativo)"}<br><span class="muted">${escapeHtml(svc.description || "")}</span></div>
+      <div class="actions"><button data-edit="${svc.id}">Editar</button><button data-del="${svc.id}">Excluir</button></div>`;
+    list.appendChild(d);
+  });
+  list.querySelectorAll("[data-edit]").forEach((b) => b.onclick = async () => {
+    const { data } = await supabase.from("services").select("*").eq("id", b.dataset.edit).single();
+    if (!data) return;
+    $("svc-id").value = data.id; $("svc-name").value = data.name;
+    $("svc-price").value = (data.price_cents / 100).toFixed(2);
+    $("svc-duration").value = data.duration_min; $("svc-desc").value = data.description || "";
+    $("svc-included").value = (data.included_items || []).join("\n");
+    $("svc-active").checked = !!data.active;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  list.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Excluir este procedimento?")) return;
+    await supabase.from("services").delete().eq("id", b.dataset.del);
+    loadAdminServices(); await loadAll(); renderServices();
+  });
+}
+
+async function loadAdminHours() {
+  const { data } = await supabase.from("working_hours").select("*").order("weekday");
+  const list = $("admin-hours-list");
+  list.innerHTML = "";
+  (data || []).forEach((h) => {
+    const d = document.createElement("div");
+    d.className = "admin-item";
+    d.innerHTML = `<div><strong>${WEEKDAYS[h.weekday]}</strong><br>
+      <label>Abertura <input type="time" value="${h.open_time ? String(h.open_time).slice(0, 5) : "09:00"}" data-open="${h.weekday}"></label>
+      <label>Fechamento <input type="time" value="${h.close_time ? String(h.close_time).slice(0, 5) : "18:00"}" data-close="${h.weekday}"></label>
+      <label><input type="checkbox" ${h.closed ? "checked" : ""} data-closed="${h.weekday}"> Fechado</label></div>
+      <div class="actions"><button data-save-hours="${h.weekday}">Salvar</button></div>`;
+    list.appendChild(d);
+  });
+  list.querySelectorAll("[data-save-hours]").forEach((b) => b.onclick = async () => {
+    const wd = Number(b.dataset.saveHours);
+    const open = list.querySelector(`[data-open="${wd}"]`).value;
+    const close = list.querySelector(`[data-close="${wd}"]`).value;
+    const closed = list.querySelector(`[data-closed="${wd}"]`).checked;
+    await supabase.from("working_hours").update({ open_time: open, close_time: close, closed }).eq("weekday", wd);
+    await loadAll(); renderStudio();
+  });
+  const { data: blocked } = await supabase.from("blocked_days").select("*").order("date");
+  const bl = $("admin-blocked-list");
+  bl.innerHTML = "";
+  (blocked || []).forEach((x) => {
+    const d = document.createElement("div");
+    d.className = "admin-item";
+    d.innerHTML = `<div><strong>${x.date}</strong> — ${escapeHtml(x.reason || "")}</div><div class="actions"><button data-unblock="${x.id}">Remover</button></div>`;
+    bl.appendChild(d);
+  });
+  bl.querySelectorAll("[data-unblock]").forEach((b) => b.onclick = async () => {
+    await supabase.from("blocked_days").delete().eq("id", b.dataset.unblock);
+    loadAdminHours(); await loadAll();
+  });
+}
+
+async function loadAdminBenefits() {
+  const { data } = await supabase.from("benefits").select("*").order("sort_order").order("title");
+  const list = $("admin-benefits-list");
+  list.innerHTML = "";
+  (data || []).forEach((b) => {
+    const d = document.createElement("div");
+    d.className = "admin-item";
+    d.innerHTML = `<div>${b.image_url ? `<img src="${escapeHtml(b.image_url)}" style="width:80px;height:50px;object-fit:cover;border-radius:8px">` : ""}<br><strong>${escapeHtml(b.title)}</strong><br><span class="muted">${escapeHtml(b.description || "")}</span></div>
+      <div class="actions"><button data-ben-edit="${b.id}">Editar</button><button data-ben-del="${b.id}">Excluir</button></div>`;
+    list.appendChild(d);
+  });
+  list.querySelectorAll("[data-ben-edit]").forEach((b) => b.onclick = async () => {
+    const { data: row } = await supabase.from("benefits").select("*").eq("id", b.dataset.benEdit).single();
+    if (!row) return;
+    $("ben-id").value = row.id; $("ben-title").value = row.title; $("ben-desc").value = row.description || "";
+    if (row.image_url) { $("ben-preview").src = row.image_url; $("ben-preview").hidden = false; }
+  });
+  list.querySelectorAll("[data-ben-del]").forEach((b) => b.onclick = async () => {
+    if (!confirm("Excluir este benefício?")) return;
+    await supabase.from("benefits").delete().eq("id", b.dataset.benDel);
+    loadAdminBenefits(); await loadAll(); renderBenefits();
+  });
+}
+
+function fillStudioForm() {
+  $("st-name").value = settings.studio_name || "";
+  $("st-tagline").value = settings.tagline || "";
+  $("st-whats").value = settings.whatsapp || "";
+  $("st-address").value = settings.address || "";
+  $("st-instagram").value = settings.instagram || "";
+  $("st-pix").value = settings.pix_key || "";
+  $("st-signal").value = settings.signal_percent || 0;
+  if (settings.hero_image_url) { $("st-hero-preview").src = settings.hero_image_url; $("st-hero-preview").hidden = false; }
+}
+
+function renderCalendarAdmin() {
+  $("cal-status").textContent = settings.calendar_connected ? "conectado" : "não conectado";
+  $("cal-account").textContent = settings.calendar_account_email || "—";
+}
+
+// ---------- eventos ----------
+function bindEvents() {
+  $("cal-prev").onclick = () => { calCursor.setMonth(calCursor.getMonth() - 1); renderCalendar(); };
+  $("cal-next").onclick = () => { calCursor.setMonth(calCursor.getMonth() + 1); renderCalendar(); };
+  $("back-to-1").onclick = () => goStep(1);
+  $("back-to-2").onclick = () => goStep(2);
+  $("to-step-3").onclick = () => { renderSummary(); goStep(3); };
+  $("confirm-booking").onclick = submitBooking;
+  $("new-booking").onclick = () => { selectedService = null; selectedDate = null; selectedTime = null; $("f-name").value = ""; $("f-whats").value = ""; $("f-cpf").value = ""; renderServices(); goStep(1); };
+  $("f-cpf").addEventListener("input", (e) => {
+    const d = onlyDigits(e.target.value).slice(0, 11);
+    e.target.value = d.replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+  });
+
+  // ADM
+  $("admin-exit").onclick = () => { history.pushState({}, "", "/"); showAdmin(false); };
+  document.querySelectorAll("#admin-tabs button").forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
+  $("admin-bookings-refresh").onclick = loadAdminBookings;
+  $("admin-bookings-date").onchange = loadAdminBookings;
+  $("admin-bookings-status").onchange = loadAdminBookings;
+
+  $("service-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const payload = {
+      name: $("svc-name").value.trim(),
+      price_cents: Math.round(Number($("svc-price").value || 0) * 100),
+      duration_min: Number($("svc-duration").value || 60),
+      description: $("svc-desc").value.trim(),
+      included_items: $("svc-included").value.split("\n").map((s) => s.trim()).filter(Boolean),
+      active: $("svc-active").checked,
+    };
+    if (!payload.name) return;
+    const id = $("svc-id").value;
+    if (id) await supabase.from("services").update(payload).eq("id", id);
+    else await supabase.from("services").insert(payload);
+    $("service-form").reset(); $("svc-id").value = ""; $("svc-active").checked = true;
+    loadAdminServices(); await loadAll(); renderServices();
+  };
+  $("svc-clear").onclick = () => { $("service-form").reset(); $("svc-id").value = ""; };
+
+  $("block-add").onclick = async () => {
+    const date = $("block-date").value;
+    if (!date) return;
+    await supabase.from("blocked_days").insert({ date, reason: $("block-reason").value.trim() });
+    $("block-date").value = ""; $("block-reason").value = "";
+    loadAdminHours(); await loadAll();
+  };
+
+  $("ben-image").onchange = (e) => {
+    const f = e.target.files[0];
+    if (f) { $("ben-preview").src = URL.createObjectURL(f); $("ben-preview").hidden = false; }
+  };
+  $("benefit-form").onsubmit = async (e) => {
+    e.preventDefault();
+    let imageUrl = $("ben-preview").src && !$("ben-preview").hidden ? $("ben-preview").src : null;
+    const file = $("ben-image").files[0];
+    if (file) imageUrl = await uploadImage(file);
+    const payload = { title: $("ben-title").value.trim(), description: $("ben-desc").value.trim(), image_url: imageUrl };
+    if (!payload.title) return;
+    const id = $("ben-id").value;
+    if (id) await supabase.from("benefits").update(payload).eq("id", id);
+    else await supabase.from("benefits").insert(payload);
+    $("benefit-form").reset(); $("ben-id").value = ""; $("ben-preview").hidden = true;
+    loadAdminBenefits(); await loadAll(); renderBenefits();
+  };
+  $("ben-clear").onclick = () => { $("benefit-form").reset(); $("ben-id").value = ""; $("ben-preview").hidden = true; };
+
+  $("st-hero").onchange = (e) => {
+    const f = e.target.files[0];
+    if (f) { $("st-hero-preview").src = URL.createObjectURL(f); $("st-hero-preview").hidden = false; }
+  };
+  $("st-hero-reset").onclick = async () => {
+    await supabase.from("settings").update({ hero_image_url: null }).eq("id", 1);
+    settings.hero_image_url = null; renderStudio(); fillStudioForm();
+  };
+  $("studio-form").onsubmit = async (e) => {
+    e.preventDefault();
+    let heroUrl = settings.hero_image_url;
+    const file = $("st-hero").files[0];
+    if (file) heroUrl = await uploadImage(file);
+    const payload = {
+      studio_name: $("st-name").value.trim() || "Sobrancelhas de Ouro",
+      tagline: $("st-tagline").value.trim(),
+      whatsapp: onlyDigits($("st-whats").value),
+      address: $("st-address").value.trim(),
+      instagram: $("st-instagram").value.trim(),
+      pix_key: $("st-pix").value.trim(),
+      signal_percent: Number($("st-signal").value || 0),
+      hero_image_url: heroUrl,
+    };
+    await supabase.from("settings").update(payload).eq("id", 1);
+    settings = { ...settings, ...payload };
+    renderStudio(); show($("studio-saved"), true);
+    setTimeout(() => show($("studio-saved"), false), 2500);
+  };
+
+  $("cal-verify").onclick = async () => {
+    if (!supabase) return;
+    try {
+      const { data, error } = await supabase.functions.invoke("create-calendar-event", { body: { ping: true } });
+      if (error) throw error;
+      $("cal-status").textContent = data && data.configured ? "conectado" : "não configurado (ver README, passo 7)";
+    } catch {
+      $("cal-status").textContent = "não configurado (função não encontrada / sem credenciais)";
+    }
+  };
+  $("cal-connect").onclick = () => { show($("cal-connect-help"), true); };
+  $("cal-disconnect").onclick = async () => {
+    if (!confirm("Desconectar o Google Agenda? Novos agendamentos não criarão eventos. Os eventos já criados não serão apagados.")) return;
+    await supabase.from("settings").update({ calendar_connected: false, calendar_account_email: null }).eq("id", 1);
+    settings.calendar_connected = false; settings.calendar_account_email = "";
+    renderCalendarAdmin();
+  };
+  window.addEventListener("popstate", () => showAdmin(isAdminRoute()));
+}
+
+// ---------- boot ----------
+async function boot() {
+  show($("config-warning"), !isConfigured);
+  bindEvents();
+  if (isConfigured) {
+    await loadAll();
+    // Próximo horário (só informativo, como no original)
+    const today = new Date();
+    const slotsToday = selectedService ? computeSlots(today, selectedService) : [];
+    if (slotsToday.length) { $("next-slot").textContent = `PRÓXIMO HORÁRIO — Hoje, ${slotsToday[0]}`; show($("next-slot"), true); }
+  }
+  renderStudio();
+  renderServices();
+  renderBenefits();
+  showAdmin(isAdminRoute());
+  if (!isAdminRoute()) goStep(1);
+}
+boot();

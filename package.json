@@ -1,0 +1,1 @@
+{"description":"Agendamento online — Sobrancelhas de Ouro (Supabase, site estático)","devDependencies":{},"name":"sobrancelhas-de-ouro","private":true,"scripts":{"check":"node --check app.js && node --check config.example.js && echo OK","serve":"npx --yes serve -l 5173 ."},"type":"module","version":"1.0.0"}
