@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const WEEKDAYS = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 const STATUS_LABEL = { pending: "Pendente", confirmed: "Confirmado", cancelled: "Cancelado", completed: "Concluído" };
 
-let settings = { studio_name: "Sobrancelhas de Ouro", tagline: "Realce o seu olhar", whatsapp: "", address: "", instagram: "", pix_key: "", signal_percent: 0, hero_image_url: null, calendar_connected: false, calendar_account_email: "" };
+let settings = { studio_name: "Sobrancelhas de Ouro", tagline: "O ouro está nos detalhes", whatsapp: "", address: "", instagram: "", pix_key: "", signal_percent: 0, hero_image_url: null, calendar_connected: false, calendar_account_email: "" };
 let services = [];
 let workingHours = [];
 let blockedDays = [];
@@ -114,8 +114,8 @@ function renderBenefits() {
   benefits.forEach((b) => {
     const d = document.createElement("div");
     d.className = "benefit";
-    d.innerHTML = `${b.image_url ? `<img src="${escapeHtml(b.image_url)}" alt="${escapeHtml(b.title)}">` : ""}
-      <div><h3>${escapeHtml(b.title)}</h3><p>${escapeHtml(b.description || "")}</p></div>`;
+    d.innerHTML = `${b.image_url ? `<img src="${escapeHtml(b.image_url)}" alt="${escapeHtml(b.title)}">` : `<div class="benefit-circle" aria-hidden="true">✦</div>`}
+      <div class="benefit-text"><h3>${escapeHtml(b.title)}</h3><p>${escapeHtml(b.description || "")}</p></div>`;
     list.appendChild(d);
   });
 }
