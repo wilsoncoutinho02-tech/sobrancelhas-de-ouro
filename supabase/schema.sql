@@ -41,6 +41,7 @@ create table if not exists public.services (
   price_cents int not null default 0 check (price_cents >= 0),
   duration_min int not null default 60 check (duration_min > 0),
   description text default '',
+  image_url text,                  -- foto do procedimento (ADM -> Storage studio-images); sem ela, o detalhe usa a foto da página inicial
   included_items text[] not null default '{}',
   active boolean not null default true,
   sort_order int not null default 0,
@@ -270,7 +271,7 @@ create policy "admin write benefits" on public.benefits
 -- ---------------------------------------------------------------------------
 
 -- ============================================================================
--- STORAGE — bucket "studio-images" (imagem da capa + imagens dos benefícios)
+-- STORAGE — bucket "studio-images" (imagem da capa + imagens dos benefícios e dos procedimentos)
 -- ============================================================================
 insert into storage.buckets (id, name, public)
 values ('studio-images', 'studio-images', true)

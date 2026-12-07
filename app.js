@@ -265,8 +265,9 @@ function renderServices() {
 function renderServiceDetail(svc) {
   const el = $("service-detail");
   const signal = Math.round(svc.price_cents * (settings.signal_percent || 0) / 100);
-  const photo = settings.hero_image_url
-    ? `<img class="detail-photo" src="${escapeHtml(settings.hero_image_url)}" alt="${escapeHtml(svc.name)}">`
+  const photoUrl = svc.image_url || settings.hero_image_url;
+  const photo = photoUrl
+    ? `<img class="detail-photo" src="${escapeHtml(photoUrl)}" alt="${escapeHtml(svc.name)}">`
     : `<div class="detail-photo detail-photo-fallback">✦</div>`;
   el.innerHTML = `
     ${photo}
@@ -553,9 +554,9 @@ function switchTab(name) {
   document.querySelectorAll(".admin-tab").forEach((s) => show(s, s.id === `tab-${name}`));
 }
 
-async function uploadImage(file) {
+async function uploadImage(file, prefix = "") {
   if (!supabase || !file) return null;
-  const path = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+  const path = `${prefix}${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
   const { error } = await supabase.storage.from("studio-images").upload(path, file, { upsert: true });
   if (error) throw error;
   const { data } = supabase.storage.from("studio-images").getPublicUrl(path);
@@ -619,7 +620,8 @@ async function loadAdminServices() {
   (data || []).forEach((svc) => {
     const d = document.createElement("div");
     d.className = "admin-item";
-    d.innerHTML = `<div><strong>${escapeHtml(svc.name)}</strong> — ${fmtBRL(svc.price_cents)} · ${svc.duration_min} min ${svc.active ? "" : "(inativo)"}<br><span class="muted">${escapeHtml(svc.description || "")}</span></div>
+    d.innerHTML = `${svc.image_url ? `<img src="${escapeHtml(svc.image_url)}" style="width:80px;height:50px;object-fit:cover;border-radius:8px" alt="">` : ""}
+      <div><strong>${escapeHtml(svc.name)}</strong> — ${fmtBRL(svc.price_cents)} · ${svc.duration_min} min ${svc.active ? "" : "(inativo)"}<br><span class="muted">${escapeHtml(svc.description || "")}</span></div>
       <div class="actions"><button data-edit="${svc.id}">Editar</button><button data-del="${svc.id}">Excluir</button></div>`;
     list.appendChild(d);
   });
@@ -631,6 +633,9 @@ async function loadAdminServices() {
     $("svc-duration").value = data.duration_min; $("svc-desc").value = data.description || "";
     $("svc-included").value = (data.included_items || []).join("\n");
     $("svc-active").checked = !!data.active;
+    $("svc-image").value = "";
+    if (data.image_url) { $("svc-preview").src = data.image_url; $("svc-preview").hidden = false; }
+    else { $("svc-preview").src = ""; $("svc-preview").hidden = true; }
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
   list.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
@@ -762,11 +767,15 @@ function bindEvents() {
 
   $("service-form").onsubmit = async (e) => {
     e.preventDefault();
+    let imageUrl = $("svc-preview").src && !$("svc-preview").hidden ? $("svc-preview").src : null;
+    const file = $("svc-image").files[0];
+    if (file) imageUrl = await uploadImage(file, "services/");
     const payload = {
       name: $("svc-name").value.trim(),
       price_cents: Math.round(Number($("svc-price").value || 0) * 100),
       duration_min: Number($("svc-duration").value || 60),
       description: $("svc-desc").value.trim(),
+      image_url: imageUrl,
       included_items: $("svc-included").value.split("\n").map((s) => s.trim()).filter(Boolean),
       active: $("svc-active").checked,
     };
@@ -775,9 +784,16 @@ function bindEvents() {
     if (id) await supabase.from("services").update(payload).eq("id", id);
     else await supabase.from("services").insert(payload);
     $("service-form").reset(); $("svc-id").value = ""; $("svc-active").checked = true;
+    $("svc-preview").hidden = true; $("svc-preview").src = ""; $("svc-image").value = "";
     loadAdminServices(); await loadAll(); renderServices();
   };
-  $("svc-clear").onclick = () => { $("service-form").reset(); $("svc-id").value = ""; };
+  $("svc-clear").onclick = () => { $("service-form").reset(); $("svc-id").value = ""; $("svc-preview").hidden = true; $("svc-preview").src = ""; $("svc-image").value = ""; };
+
+  $("svc-image").onchange = (e) => {
+    const f = e.target.files[0];
+    if (f) { $("svc-preview").src = URL.createObjectURL(f); $("svc-preview").hidden = false; }
+  };
+  $("svc-remove-image").onclick = () => { $("svc-preview").hidden = true; $("svc-preview").src = ""; $("svc-image").value = ""; };
 
   $("block-add").onclick = async () => {
     const date = $("block-date").value;

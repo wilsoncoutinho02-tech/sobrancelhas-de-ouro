@@ -205,6 +205,12 @@
         <label class="full">Descrição <textarea id="svc-desc" rows="2"></textarea></label>
         <label class="full">Itens incluídos (um por linha) <textarea id="svc-included" rows="3" placeholder="Design&#10;Higienização&#10;Finalização"></textarea></label>
         <label><input type="checkbox" id="svc-active" checked> Ativo (visível para clientes)</label>
+        <label class="full">Imagem do procedimento
+          <input id="svc-image" type="file" accept="image/*">
+          <small>Enviada para o Storage do Supabase (bucket studio-images). Aparece na tela de detalhe do procedimento.</small>
+        </label>
+        <img id="svc-preview" class="preview" hidden alt="">
+        <button class="btn-ghost full" type="button" id="svc-remove-image">Remover imagem</button>
         <button class="btn-dark full" type="submit">Salvar procedimento</button>
         <button class="btn-ghost full" type="button" id="svc-clear">Limpar formulário</button>
       </form>

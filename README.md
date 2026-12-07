@@ -24,7 +24,7 @@ Acesse adicionando `/adm` no final da URL do site (também aceita `#/adm`).
 
 No painel você faz tudo sozinho:
 - **Agendamentos:** lista agrupada por dia, mudar status (pendente / confirmado / cancelado / concluído), botão de WhatsApp da cliente
-- **Procedimentos:** criar, editar e excluir serviços (nome, preço, duração, descrição, itens incluídos)
+- **Procedimentos:** criar, editar e excluir serviços (nome, preço, duração, descrição, itens incluídos) e subir a imagem de cada procedimento (upload para o Supabase Storage; aparece na tela de detalhe do procedimento)
 - **Horários:** definir horário de funcionamento por dia da semana e bloquear dias específicos
 - **Benefícios:** aba “O que você recebe”, com imagem + texto por item (upload para o Supabase Storage)
 - **Estúdio:** editar nome, frase de destaque, WhatsApp, endereço, Instagram, chave Pix e % do sinal; trocar a imagem da página inicial (com prévia e voltar à imagem padrão)
@@ -42,7 +42,7 @@ Navegador (cliente / ADM)
    ▼
 Supabase (plano grátis)
    ├─ Postgres: services, working_hours, blocked_days, bookings, clients, benefits, settings
-   ├─ Storage: bucket "studio-images" (imagem da capa + imagens dos benefícios)
+   ├─ Storage: bucket "studio-images" (imagem da capa + imagens dos benefícios e dos procedimentos)
    └─ Edge Function: create-calendar-event (cria evento no Google Agenda quando configurado)
 ```
 
@@ -153,7 +153,7 @@ Escolha **uma** opção:
 
 | Tabela | Para quê |
 |---|---|
-| `services` | Procedimentos: nome, preço, duração (min), descrição, itens incluídos, ativo |
+| `services` | Procedimentos: nome, preço, duração (min), descrição, imagem do procedimento, itens incluídos, ativo |
 | `working_hours` | Horário por dia da semana (0=domingo … 6=sábado): abre, fecha, fechado |
 | `blocked_days` | Dias bloqueados (ex.: feriado, folga) |
 | `bookings` | Agendamentos: cliente, serviço, data, hora, status, `calendar_event_id`, `calendar_synced` |
