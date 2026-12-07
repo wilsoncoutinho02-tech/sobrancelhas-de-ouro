@@ -41,14 +41,19 @@ const MONTHS_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "s
 const fmtWhen = (date, time) => `${WEEKDAYS_FULL[date.getDay()]}, ${date.getDate()} ${MONTHS_SHORT[date.getMonth()]} · ${time}`;
 // Toast escuro no rodapé (validação, um erro por vez, como no referência).
 let toastTimer = null;
-function showToast(msg) {
+function showToast(msg, ms = 3200) {
   const t = $("toast");
   if (!t) return;
   t.textContent = msg;
   show(t, true);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => show(t, false), 3200);
+  toastTimer = setTimeout(() => show(t, false), ms);
 }
+// Nenhum formulário da página pode navegar com submit nativo — nem mesmo
+// antes de o JS terminar de ligar os handlers (página ainda carregando) ou
+// se um handler falhar antes do preventDefault. Os handlers específicos
+// continuam rodando normalmente; só o comportamento padrão é bloqueado.
+document.addEventListener("submit", (e) => { e.preventDefault(); }, true);
 // "Bairro · Cidade" a partir do endereço cadastrado (ex.: "Rua X, 200 — Canaã — Sete Lagoas, MG").
 function locationBadgeText() {
   const a = (settings.address || "").trim();
@@ -562,6 +567,29 @@ async function uploadImage(file, prefix = "") {
   const { data } = supabase.storage.from("studio-images").getPublicUrl(path);
   return data.publicUrl;
 }
+// Mensagem legível para um erro de upload do Storage.
+function friendlyUploadError(err) {
+  const m = (err && err.message) || String(err || "erro desconhecido");
+  if (/row-level security|not authorized|permission|JWT|unauthorized/i.test(m)) return "sem permissão para enviar imagens no Storage";
+  if (/Failed to fetch|NetworkError|network|timeout|abort/i.test(m)) return "falha de conexão com o servidor";
+  return m;
+}
+// Upload com 1 tentativa automática antes de desistir (a falha é intermitente:
+// às vezes falha e na repetição, com o mesmo arquivo, funciona).
+async function uploadImageWithRetry(file, prefix = "") {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try { return await uploadImage(file, prefix); }
+    catch (e) { lastErr = e; if (attempt === 1) await new Promise((r) => setTimeout(r, 800)); }
+  }
+  throw lastErr;
+}
+// Desabilita o botão Salvar enquanto salva (evita duplo clique) e restaura depois.
+function setSaving(btn, saving) {
+  if (!btn) return;
+  if (saving) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = "Salvando…"; }
+  else { btn.disabled = false; if (btn.dataset.label) btn.textContent = btn.dataset.label; }
+}
 
 async function loadAdmin() {
   if (!supabase) { show($("admin-config-warning"), true); return; }
@@ -767,25 +795,41 @@ function bindEvents() {
 
   $("service-form").onsubmit = async (e) => {
     e.preventDefault();
-    let imageUrl = $("svc-preview").src && !$("svc-preview").hidden ? $("svc-preview").src : null;
-    const file = $("svc-image").files[0];
-    if (file) imageUrl = await uploadImage(file, "services/");
-    const payload = {
-      name: $("svc-name").value.trim(),
-      price_cents: Math.round(Number($("svc-price").value || 0) * 100),
-      duration_min: Number($("svc-duration").value || 60),
-      description: $("svc-desc").value.trim(),
-      image_url: imageUrl,
-      included_items: $("svc-included").value.split("\n").map((s) => s.trim()).filter(Boolean),
-      active: $("svc-active").checked,
-    };
-    if (!payload.name) return;
-    const id = $("svc-id").value;
-    if (id) await supabase.from("services").update(payload).eq("id", id);
-    else await supabase.from("services").insert(payload);
-    $("service-form").reset(); $("svc-id").value = ""; $("svc-active").checked = true;
-    $("svc-preview").hidden = true; $("svc-preview").src = ""; $("svc-image").value = "";
-    loadAdminServices(); await loadAll(); renderServices();
+    const btn = e.submitter || document.querySelector('#service-form button[type="submit"]');
+    const name = $("svc-name").value.trim();
+    if (!name) { showToast("Digite o nome do procedimento."); return; }
+    setSaving(btn, true);
+    try {
+      let imageUrl = $("svc-preview").src && !$("svc-preview").hidden ? $("svc-preview").src : null;
+      const file = $("svc-image").files[0];
+      try {
+        if (file) imageUrl = await uploadImageWithRetry(file, "services/");
+      } catch (err) {
+        // Falha no upload: avisa e NÃO limpa o formulário — é só clicar em Salvar de novo.
+        showToast(`Não consegui enviar a imagem: ${friendlyUploadError(err)}. Tente de novo.`, 6000);
+        return;
+      }
+      const payload = {
+        name,
+        price_cents: Math.round(Number($("svc-price").value || 0) * 100),
+        duration_min: Number($("svc-duration").value || 60),
+        description: $("svc-desc").value.trim(),
+        image_url: imageUrl,
+        included_items: $("svc-included").value.split("\n").map((s) => s.trim()).filter(Boolean),
+        active: $("svc-active").checked,
+      };
+      const id = $("svc-id").value;
+      const { error } = id ? await supabase.from("services").update(payload).eq("id", id) : await supabase.from("services").insert(payload);
+      if (error) throw error;
+      $("service-form").reset(); $("svc-id").value = ""; $("svc-active").checked = true;
+      $("svc-preview").hidden = true; $("svc-preview").src = ""; $("svc-image").value = "";
+      loadAdminServices(); await loadAll(); renderServices();
+      showToast("Procedimento salvo!");
+    } catch (err) {
+      showToast(`Não consegui salvar o procedimento: ${friendlyUploadError(err)}. Tente de novo.`, 6000);
+    } finally {
+      setSaving(btn, false);
+    }
   };
   $("svc-clear").onclick = () => { $("service-form").reset(); $("svc-id").value = ""; $("svc-preview").hidden = true; $("svc-preview").src = ""; $("svc-image").value = ""; };
 
@@ -809,16 +853,32 @@ function bindEvents() {
   };
   $("benefit-form").onsubmit = async (e) => {
     e.preventDefault();
-    let imageUrl = $("ben-preview").src && !$("ben-preview").hidden ? $("ben-preview").src : null;
-    const file = $("ben-image").files[0];
-    if (file) imageUrl = await uploadImage(file);
-    const payload = { title: $("ben-title").value.trim(), description: $("ben-desc").value.trim(), image_url: imageUrl };
-    if (!payload.title) return;
-    const id = $("ben-id").value;
-    if (id) await supabase.from("benefits").update(payload).eq("id", id);
-    else await supabase.from("benefits").insert(payload);
-    $("benefit-form").reset(); $("ben-id").value = ""; $("ben-preview").hidden = true;
-    loadAdminBenefits(); await loadAll(); renderBenefits();
+    const btn = e.submitter || document.querySelector('#benefit-form button[type="submit"]');
+    const title = $("ben-title").value.trim();
+    if (!title) { showToast("Digite o título do benefício."); return; }
+    setSaving(btn, true);
+    try {
+      let imageUrl = $("ben-preview").src && !$("ben-preview").hidden ? $("ben-preview").src : null;
+      const file = $("ben-image").files[0];
+      try {
+        if (file) imageUrl = await uploadImageWithRetry(file);
+      } catch (err) {
+        // Falha no upload: avisa e NÃO limpa o formulário — é só clicar em Salvar de novo.
+        showToast(`Não consegui enviar a imagem: ${friendlyUploadError(err)}. Tente de novo.`, 6000);
+        return;
+      }
+      const payload = { title, description: $("ben-desc").value.trim(), image_url: imageUrl };
+      const id = $("ben-id").value;
+      const { error } = id ? await supabase.from("benefits").update(payload).eq("id", id) : await supabase.from("benefits").insert(payload);
+      if (error) throw error;
+      $("benefit-form").reset(); $("ben-id").value = ""; $("ben-preview").hidden = true;
+      loadAdminBenefits(); await loadAll(); renderBenefits();
+      showToast("Benefício salvo!");
+    } catch (err) {
+      showToast(`Não consegui salvar o benefício: ${friendlyUploadError(err)}. Tente de novo.`, 6000);
+    } finally {
+      setSaving(btn, false);
+    }
   };
   $("ben-clear").onclick = () => { $("benefit-form").reset(); $("ben-id").value = ""; $("ben-preview").hidden = true; };
 
@@ -832,23 +892,39 @@ function bindEvents() {
   };
   $("studio-form").onsubmit = async (e) => {
     e.preventDefault();
-    let heroUrl = settings.hero_image_url;
-    const file = $("st-hero").files[0];
-    if (file) heroUrl = await uploadImage(file);
-    const payload = {
-      studio_name: $("st-name").value.trim() || "Sobrancelhas de Ouro",
-      tagline: $("st-tagline").value.trim(),
-      whatsapp: onlyDigits($("st-whats").value),
-      address: $("st-address").value.trim(),
-      instagram: $("st-instagram").value.trim(),
-      pix_key: $("st-pix").value.trim(),
-      signal_percent: Number($("st-signal").value || 0),
-      hero_image_url: heroUrl,
-    };
-    await supabase.from("settings").update(payload).eq("id", 1);
-    settings = { ...settings, ...payload };
-    renderStudio(); show($("studio-saved"), true);
-    setTimeout(() => show($("studio-saved"), false), 2500);
+    const btn = e.submitter || document.querySelector('#studio-form button[type="submit"]');
+    setSaving(btn, true);
+    try {
+      let heroUrl = settings.hero_image_url;
+      const file = $("st-hero").files[0];
+      try {
+        if (file) heroUrl = await uploadImageWithRetry(file);
+      } catch (err) {
+        // Falha no upload: avisa e NÃO limpa o formulário — é só clicar em Salvar de novo.
+        showToast(`Não consegui enviar a imagem: ${friendlyUploadError(err)}. Tente de novo.`, 6000);
+        return;
+      }
+      const payload = {
+        studio_name: $("st-name").value.trim() || "Sobrancelhas de Ouro",
+        tagline: $("st-tagline").value.trim(),
+        whatsapp: onlyDigits($("st-whats").value),
+        address: $("st-address").value.trim(),
+        instagram: $("st-instagram").value.trim(),
+        pix_key: $("st-pix").value.trim(),
+        signal_percent: Number($("st-signal").value || 0),
+        hero_image_url: heroUrl,
+      };
+      const { error } = await supabase.from("settings").update(payload).eq("id", 1);
+      if (error) throw error;
+      settings = { ...settings, ...payload };
+      renderStudio(); show($("studio-saved"), true);
+      setTimeout(() => show($("studio-saved"), false), 2500);
+      showToast("Dados do estúdio salvos!");
+    } catch (err) {
+      showToast(`Não consegui salvar os dados do estúdio: ${friendlyUploadError(err)}. Tente de novo.`, 6000);
+    } finally {
+      setSaving(btn, false);
+    }
   };
 
   $("cal-verify").onclick = async () => {

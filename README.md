@@ -179,7 +179,7 @@ Escolha **uma** opção:
 |---|---|
 | Página abre vazia / sem serviços | Normal até cadastrar no ADM. Abra `/adm`, cadastre serviços e horários. |
 | “Configure o Supabase” no topo | Falta o `config.js` ou as chaves estão erradas. Ver passo 4. |
-| Upload de imagem falha | Verifique se o bucket `studio-images` é público e se as políticas de Storage do `schema.sql` foram executadas. |
+| Upload de imagem falha | O painel tenta o envio 2 vezes e mostra o motivo do erro num aviso (sem apagar o que foi digitado — é só clicar em Salvar de novo). Se o erro for de permissão, verifique se o bucket `studio-images` é público e se as políticas de Storage do `schema.sql` foram executadas. |
 | Horário não aparece | Verifique `working_hours` do dia da semana, `blocked_days` e se já existe agendamento naquele horário. |
 | Agendamento salvo, mas sem evento no Google Agenda | Normal se o Calendar não estiver configurado. Veja o passo 7; o selo no painel mostra “não sincronizado”. |
 | `/adm` dá 404 no GitHub Pages | Use `/#/adm` no GitHub Pages. Na Vercel/Netlify, `/adm` funciona direto. |
