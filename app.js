@@ -33,6 +33,65 @@ const toISODate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 const timeToMin = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + m; };
 const minToTime = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const waLink = (number, text) => `https://wa.me/${onlyDigits(number)}?text=${encodeURIComponent(text)}`;
+const fmtBookingDate = (iso) => { const d = new Date(`${iso}T12:00:00`); return isNaN(d) ? String(iso) : fmtDateBR(d); };
+// Mensagem de confirmação para a cliente: serviço, data, horário, endereço e valores.
+function clientConfirmMessage(b) {
+  const lines = [
+    `Olá ${b.client_name}! Seu agendamento no ${settings.studio_name || "Sobrancelhas de Ouro"} está confirmado!`,
+    ``,
+    `${b.service_name}`,
+    `${fmtBookingDate(b.date)} às ${String(b.start_time).slice(0, 5)}`,
+    `Total: ${fmtBRL(b.price_cents)}${b.signal_cents ? ` — sinal via Pix: ${fmtBRL(b.signal_cents)} (restante no dia)` : ""}`,
+  ];
+  if (settings.address) lines.push(`Endereço: ${settings.address}`);
+  lines.push(``, `Qualquer dúvida, é só falar com a gente!`);
+  return lines.join("\n");
+}
+
+// ---------- Pix: BR Code (copia e cola) + QR Code ----------
+const pixEmv = (id, value) => id + String(value.length).padStart(2, "0") + value;
+function pixCrc16(payload) {
+  let crc = 0xffff;
+  for (let i = 0; i < payload.length; i++) {
+    crc ^= payload.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) { crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1); crc &= 0xffff; }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, "0");
+}
+function buildPixPayload({ key, name, amountCents, txid }) {
+  const gui = pixEmv("00", "br.gov.bcb.pix") + pixEmv("01", key);
+  let p = "";
+  p += pixEmv("00", "01");
+  p += pixEmv("26", gui);
+  p += pixEmv("52", "0000");
+  p += pixEmv("53", "986");
+  if (amountCents > 0) p += pixEmv("54", (amountCents / 100).toFixed(2));
+  p += pixEmv("58", "BR");
+  p += pixEmv("59", String(name || "Sobrancelhas de Ouro").slice(0, 25));
+  p += pixEmv("60", "BRASIL");
+  p += pixEmv("62", pixEmv("05", String(txid || "SOBRANCELHAS").slice(0, 25)));
+  p += "6304";
+  p += pixCrc16(p);
+  return p;
+}
+function renderPixQr(payload) {
+  const box = $("done-pix");
+  if (!box) return;
+  $("done-pix-code").textContent = payload;
+  const img = $("done-pix-qr");
+  try {
+    if (window.qrcode) {
+      const qr = qrcode(0, "M");
+      qr.addData(payload);
+      qr.make();
+      img.src = qr.createDataURL(6, 0);
+      show(box, true);
+      return;
+    }
+  } catch (e) { /* cai para o fallback abaixo */ }
+  img.src = "https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=" + encodeURIComponent(payload);
+  show(box, true);
+}
 function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function show(el, on) { if (el) el.hidden = !on; }
 
@@ -274,10 +333,18 @@ async function submitBooking() {
     const sigEl = $("done-signal");
     if (signal) { sigEl.textContent = `Sinal via Pix: ${fmtBRL(signal)}${settings.pix_key ? ` — chave Pix: ${settings.pix_key}` : ""}. O restante é pago no dia.`; show(sigEl, true); }
     else show(sigEl, false);
+    // QR Code do Pix com o valor do sinal (o agendamento continua pendente até você aprovar no ADM).
+    if (signal && settings.pix_key) {
+      const txid = `SOB${String(booking.id || "").replace(/-/g, "").slice(0, 20)}`;
+      renderPixQr(buildPixPayload({ key: settings.pix_key, name: settings.studio_name || "Sobrancelhas de Ouro", amountCents: signal, txid }));
+    } else show($("done-pix"), false);
     $("done-sync").textContent = booking.calendar_synced ? "✓ Sincronizado com o Google Agenda." : "Agendamento salvo. Google Agenda: não sincronizado (verifique a conexão no painel ADM).";
     const studioWhats = onlyDigits(settings.whatsapp || "");
     const msg = `Olá! Sou ${name}, acabei de agendar ${selectedService.name} para ${fmtDateBR(selectedDate)} às ${selectedTime}. Pode confirmar, por favor?`;
     $("done-whats").href = studioWhats ? waLink(studioWhats, msg) : "#";
+    // Botão "Receber no meu WhatsApp": abre o WhatsApp da própria cliente com o resumo (ainda pendente de aprovação).
+    const myMsg = `Olá! Meu agendamento no ${settings.studio_name || "Sobrancelhas de Ouro"}: ${selectedService.name} — ${fmtDateBR(selectedDate)} às ${selectedTime}. Total: ${fmtBRL(selectedService.price_cents)}${signal ? ` — sinal via Pix: ${fmtBRL(signal)}` : ""}${settings.address ? `\nEndereço: ${settings.address}` : ""}\nA confirmação vai ser enviada pelo WhatsApp.`;
+    $("done-my-whats").href = waLink(whats, myMsg);
     await loadBookingsForMonth(selectedDate.getFullYear(), selectedDate.getMonth());
   } catch (e) {
     fail("Não foi possível confirmar: " + (e.message || e) + ". Tente outro horário.");
@@ -342,13 +409,18 @@ async function loadAdminBookings() {
         <select data-id="${b.id}" class="booking-status">
           ${Object.entries(STATUS_LABEL).map(([v, l]) => `<option value="${v}" ${b.status === v ? "selected" : ""}>${l}</option>`).join("")}
         </select>
-        <a href="${waLink(b.client_whatsapp, `Olá ${b.client_name}! Sobre seu agendamento de ${b.service_name} em ${b.date} às ${b.start_time.slice(0, 5)}.`)}" target="_blank" rel="noopener"><button>WhatsApp</button></a>
+        <a href="${waLink(b.client_whatsapp, b.status === "confirmed" ? clientConfirmMessage(b) : `Olá ${b.client_name}! Sobre seu agendamento de ${b.service_name} em ${fmtBookingDate(b.date)} às ${b.start_time.slice(0, 5)}.`)}" target="_blank" rel="noopener"><button>WhatsApp</button></a>
       </div>`;
     list.appendChild(d);
   });
   list.querySelectorAll(".booking-status").forEach((sel) => {
     sel.onchange = async () => {
       await supabase.from("bookings").update({ status: sel.value }).eq("id", sel.dataset.id);
+      // Ao confirmar, abre direto o WhatsApp da cliente com a mensagem de confirmação pronta.
+      if (sel.value === "confirmed") {
+        const b = (data || []).find((x) => String(x.id) === String(sel.dataset.id));
+        if (b) window.open(waLink(b.client_whatsapp, clientConfirmMessage(b)), "_blank");
+      }
       loadAdminBookings();
     };
   });
@@ -467,6 +539,12 @@ function bindEvents() {
   $("back-to-2").onclick = () => goStep(2);
   $("to-step-3").onclick = () => { renderSummary(); goStep(3); };
   $("confirm-booking").onclick = submitBooking;
+  $("done-pix-copy").onclick = async () => {
+    const code = $("done-pix-code").textContent || "";
+    try { await navigator.clipboard.writeText(code); $("done-pix-copy").textContent = "Código copiado!"; }
+    catch (e) { $("done-pix-code").focus?.(); }
+    setTimeout(() => { $("done-pix-copy").textContent = "Copiar código Pix"; }, 2500);
+  };
   $("new-booking").onclick = () => { selectedService = null; selectedDate = null; selectedTime = null; $("f-name").value = ""; $("f-whats").value = ""; $("f-cpf").value = ""; renderServices(); goStep(1); };
   $("f-cpf").addEventListener("input", (e) => {
     const d = onlyDigits(e.target.value).slice(0, 11);

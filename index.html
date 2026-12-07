@@ -7,6 +7,7 @@
 <meta name="description" content="Agende seu horário no estúdio Sobrancelhas de Ouro. Design de sobrancelhas com atendimento personalizado.">
 <link rel="stylesheet" href="styles.css">
 <script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
 <div id="app">
@@ -94,10 +95,19 @@
       <div id="step-done" class="step" hidden>
         <div class="done-icon">✓</div>
         <h2>Agendamento recebido!</h2>
+        <p class="muted">A confirmação do seu agendamento vai ser enviada pelo WhatsApp.</p>
         <div id="done-summary" class="summary"></div>
         <p id="done-signal" class="signal" hidden></p>
+        <div id="done-pix" class="pix-box" hidden>
+          <h3>Pague o sinal via Pix</h3>
+          <img id="done-pix-qr" alt="QR Code Pix" width="180" height="180">
+          <p class="muted small">Escaneie o QR Code no app do seu banco, ou copie o código abaixo:</p>
+          <code id="done-pix-code" class="pix-code"></code>
+          <button id="done-pix-copy" class="btn-ghost" type="button">Copiar código Pix</button>
+        </div>
         <p id="done-sync" class="muted"></p>
         <a id="done-whats" class="btn-whats" href="#" target="_blank" rel="noopener">Confirmar pelo WhatsApp do estúdio</a>
+        <a id="done-my-whats" class="btn-ghost" href="#" target="_blank" rel="noopener">Receber no meu WhatsApp</a>
         <button id="new-booking" class="btn-ghost">Fazer outro agendamento</button>
       </div>
     </section>
