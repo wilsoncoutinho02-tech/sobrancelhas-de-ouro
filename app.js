@@ -34,6 +34,32 @@ const timeToMin = (t) => { const [h, m] = String(t).split(":").map(Number); retu
 const minToTime = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const waLink = (number, text) => `https://wa.me/${onlyDigits(number)}?text=${encodeURIComponent(text)}`;
 const fmtBookingDate = (iso) => { const d = new Date(`${iso}T12:00:00`); return isNaN(d) ? String(iso) : fmtDateBR(d); };
+const WEEKDAYS_SHORT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const WEEKDAYS_FULL = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const MONTHS_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+// "terça, 8 dez · 10:00"
+const fmtWhen = (date, time) => `${WEEKDAYS_FULL[date.getDay()]}, ${date.getDate()} ${MONTHS_SHORT[date.getMonth()]} · ${time}`;
+// Toast escuro no rodapé (validação, um erro por vez, como no referência).
+let toastTimer = null;
+function showToast(msg) {
+  const t = $("toast");
+  if (!t) return;
+  t.textContent = msg;
+  show(t, true);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => show(t, false), 3200);
+}
+// "Bairro · Cidade" a partir do endereço cadastrado (ex.: "Rua X, 200 — Canaã — Sete Lagoas, MG").
+function locationBadgeText() {
+  const a = (settings.address || "").trim();
+  if (!a) return "";
+  const parts = a.split(/—|–/).map((s) => s.trim()).filter(Boolean);
+  if (parts.length >= 3) return `${parts[1]} · ${parts[2].split(",")[0].trim()}`;
+  if (parts.length === 2) return `${parts[0]} · ${parts[1].split(",")[0].trim()}`;
+  const cs = a.split(",").map((s) => s.trim()).filter(Boolean);
+  if (cs.length >= 2) return `${cs[cs.length - 2]} · ${cs[cs.length - 1]}`;
+  return a;
+}
 // Mensagem de confirmação para a cliente: serviço, data, horário, endereço e valores.
 function clientConfirmMessage(b) {
   const lines = [
@@ -130,6 +156,60 @@ async function loadBookingsForMonth(year, month) {
   return bookingsCache;
 }
 
+// Carrega `count` meses seguidos no bookingsCache (para o próximo horário e o avanço automático).
+async function loadBookingsForMonths(year, month, count) {
+  if (!supabase) return [];
+  let all = [];
+  for (let k = 0; k < count; k++) {
+    const y = year + Math.floor((month + k) / 12);
+    const m = (month + k) % 12;
+    const start = `${y}-${String(m + 1).padStart(2, "0")}-01`;
+    const end = toISODate(new Date(y, m + 1, 0));
+    const { data } = await supabase.from("bookings").select("*").gte("date", start).lte("date", end).in("status", ["pending", "confirmed"]);
+    all = all.concat(data || []);
+  }
+  bookingsCache = all;
+  return all;
+}
+
+// Próximo horário livre de um serviço a partir de fromDate (usa o bookingsCache já carregado).
+function nextSlotForService(svc, fromDate, maxDays = 45) {
+  const start = new Date(fromDate); start.setHours(0, 0, 0, 0);
+  for (let i = 0; i < maxDays; i++) {
+    const d = new Date(start); d.setDate(d.getDate() + i);
+    if (isBlocked(d)) continue;
+    const slots = computeSlots(d, svc);
+    if (slots.length) return { date: d, time: slots[0] };
+  }
+  return null;
+}
+
+async function findNextAvailableDay(fromDate) {
+  if (!selectedService) return null;
+  await loadBookingsForMonths(fromDate.getFullYear(), fromDate.getMonth(), 3);
+  return nextSlotForService(selectedService, fromDate);
+}
+
+// Cartão PRÓXIMO HORÁRIO: o próximo horário livre real, de qualquer procedimento.
+async function renderNextSlot() {
+  const card = $("nextslot-card"), value = $("nextslot-value"), btn = $("nextslot-btn");
+  if (!supabase || !services.length) { show(card, false); return; }
+  show(card, true);
+  value.textContent = "carregando…";
+  btn.disabled = true;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  await loadBookingsForMonths(today.getFullYear(), today.getMonth(), 3);
+  let found = null;
+  for (const svc of services) {
+    const cand = nextSlotForService(svc, today);
+    if (cand && (!found || cand.date < found.date || (toISODate(cand.date) === toISODate(found.date) && cand.time < found.time))) found = cand;
+  }
+  if (!found) { value.textContent = "Sem horários nos próximos dias"; btn.disabled = true; return; }
+  const diff = Math.round((new Date(found.date).setHours(0, 0, 0, 0) - today) / 86400000);
+  value.textContent = diff === 0 ? `Hoje, ${found.time}` : diff === 1 ? `Amanhã, ${found.time}` : `${WEEKDAYS_SHORT[found.date.getDay()]}, ${found.date.getDate()} ${MONTHS_SHORT[found.date.getMonth()]} · ${found.time}`;
+  btn.disabled = false;
+}
+
 // ---------- página da cliente ----------
 function renderStudio() {
   $("studio-name").textContent = settings.studio_name || "Sobrancelhas de Ouro";
@@ -138,10 +218,15 @@ function renderStudio() {
   if (settings.hero_image_url) { hero.src = settings.hero_image_url; hero.hidden = false; fb.hidden = true; }
   else { hero.hidden = true; fb.hidden = false; }
   const whats = onlyDigits(settings.whatsapp || "");
-  const talk = $("talk-studio"), fl = $("float-whats");
   const msg = `Olá! Gostaria de falar com o ${settings.studio_name || "estúdio"}.`;
-  if (whats) { talk.href = waLink(whats, msg); fl.href = waLink(whats, msg); fl.style.display = "flex"; }
-  else { talk.href = "#"; fl.style.display = "none"; }
+  document.querySelectorAll(".talk-studio").forEach((a) => { a.href = whats ? waLink(whats, msg) : "#"; });
+  const fl = $("float-whats");
+  if (whats) { fl.href = waLink(whats, msg); fl.style.display = "flex"; }
+  else { fl.style.display = "none"; }
+  const badge = locationBadgeText();
+  show($("loc-badge"), !!badge);
+  $("loc-badge-text").textContent = badge;
+  $("loc-tooltip-address").textContent = settings.address || "";
   $("footer-address").textContent = settings.address || "";
   const hoursTxt = workingHours.length
     ? workingHours.map((h) => `${WEEKDAYS[h.weekday].slice(0, 3)}: ${h.closed ? "Fechado" : `${String(h.open_time).slice(0, 5)} às ${String(h.close_time).slice(0, 5)}`}`).join(" · ")
@@ -149,21 +234,51 @@ function renderStudio() {
   $("footer-hours").textContent = hoursTxt;
 }
 
+let servicesExpanded = false;
 function renderServices() {
   const list = $("services-list");
   list.innerHTML = "";
   show($("services-empty"), services.length === 0);
-  services.forEach((svc) => {
+  const shown = servicesExpanded ? services : services.slice(0, 3);
+  shown.forEach((svc) => {
     const b = document.createElement("button");
-    b.className = "service" + (selectedService && selectedService.id === svc.id ? " selected" : "");
-    b.innerHTML = `<h3>${escapeHtml(svc.name)}</h3>
-      <div class="price">${fmtBRL(svc.price_cents)}</div>
-      <div class="meta">${svc.duration_min} min</div>
-      <p class="muted">${escapeHtml(svc.description || "")}</p>
-      ${svc.included_items && svc.included_items.length ? `<ul>${svc.included_items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>` : ""}`;
-    b.onclick = () => { selectedService = svc; selectedDate = null; selectedTime = null; renderServices(); goStep(2); renderCalendar(); };
+    b.className = "service-row" + (selectedService && selectedService.id === svc.id ? " selected" : "");
+    b.innerHTML = `<span class="service-icon">✦</span>
+      <span class="service-info"><strong>${escapeHtml(svc.name)}</strong><span class="muted">${svc.duration_min} min</span></span>
+      <span class="service-arrow">›</span>`;
+    b.onclick = () => { selectedService = svc; renderServices(); showServiceDetail(svc); };
     list.appendChild(b);
   });
+  const allBtn = $("services-all");
+  show(allBtn, services.length > 3);
+  allBtn.textContent = servicesExpanded ? "ver menos" : "ver todos";
+}
+
+// Tela de detalhe do serviço (etapa intermediária entre a lista e o calendário).
+function renderServiceDetail(svc) {
+  const el = $("service-detail");
+  const signal = Math.round(svc.price_cents * (settings.signal_percent || 0) / 100);
+  const photo = settings.hero_image_url
+    ? `<img class="detail-photo" src="${escapeHtml(settings.hero_image_url)}" alt="${escapeHtml(svc.name)}">`
+    : `<div class="detail-photo detail-photo-fallback">✦</div>`;
+  el.innerHTML = `
+    ${photo}
+    <h2>${escapeHtml(svc.name)}</h2>
+    <p class="rating">★★★★★ <strong>5,0</strong></p>
+    ${svc.description ? `<p class="muted">${escapeHtml(svc.description)}</p>` : ""}
+    ${svc.included_items && svc.included_items.length ? `<h3>O que está incluso no valor:</h3><ul class="included">${svc.included_items.map((i) => `<li>✓ ${escapeHtml(i)}</li>`).join("")}</ul>` : ""}
+    <div class="detail-price-row"><span class="detail-price">${fmtBRL(svc.price_cents)}</span><span class="muted">${svc.duration_min} min</span></div>
+    ${signal ? `<p class="signal">Sinal de ${fmtBRL(signal)} via Pix para garantir seu horário.</p>` : ""}
+    <button class="btn-dark" id="detail-agendar" type="button">Agendar</button>
+    <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>`;
+  const whats = onlyDigits(settings.whatsapp || "");
+  const talk = el.querySelector(".talk-studio");
+  if (talk) talk.href = whats ? waLink(whats, `Olá! Gostaria de falar sobre ${svc.name}.`) : "#";
+  $("detail-agendar").onclick = () => { selectedDate = null; selectedTime = null; goStep(2); renderCalendar(true); };
+}
+function showServiceDetail(svc) {
+  renderServiceDetail(svc);
+  showView("detail");
 }
 
 function renderBenefits() {
@@ -179,16 +294,20 @@ function renderBenefits() {
   });
 }
 
-function goStep(n) {
-  [1, 2, 3].forEach((i) => show($(`step-${i}`), i === n));
-  show($("step-done"), false);
+function showView(name) {
+  const map = { list: "step-1", detail: "step-detail", date: "step-2", data: "step-3", done: "step-done" };
+  ["step-1", "step-detail", "step-2", "step-3", "step-done"].forEach((id) => show($(id), id === map[name]));
+  const stepNum = name === "list" || name === "detail" ? 1 : name === "date" ? 2 : name === "data" ? 3 : 4;
   document.querySelectorAll("#steps li").forEach((li) => {
     const s = Number(li.dataset.step);
-    li.classList.toggle("active", s === n);
-    li.classList.toggle("done", s < n);
+    li.classList.toggle("active", s === stepNum);
+    li.classList.toggle("done", s < stepNum);
+    const dot = li.querySelector(".step-dot");
+    if (dot) dot.textContent = s < stepNum ? "✓" : String(s);
   });
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
+function goStep(n) { showView(n === 1 ? "list" : n === 2 ? "date" : "data"); }
 
 function isBlocked(date) {
   const iso = toISODate(date);
@@ -211,7 +330,7 @@ function computeSlots(date, svc) {
   return slots;
 }
 
-async function renderCalendar() {
+async function renderCalendar(autoAdvance = false) {
   const title = $("cal-title");
   title.textContent = calCursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
   $("selected-service-title").textContent = selectedService ? selectedService.name : "Escolha a data";
@@ -232,8 +351,20 @@ async function renderCalendar() {
     btn.disabled = past || isBlocked(date);
     if (toISODate(date) === toISODate(today)) btn.classList.add("today");
     if (selectedDate && toISODate(date) === toISODate(selectedDate)) btn.classList.add("selected");
+    // Dia lotado: apagado, mas clicável (mostra "100% horários preenchidos").
+    if (selectedService && !past && !isBlocked(date) && computeSlots(date, selectedService).length === 0) btn.classList.add("full");
     btn.onclick = () => { selectedDate = date; selectedTime = null; renderCalendar(); renderSlots(); };
     grid.appendChild(btn);
+  }
+  // Avanço automático para o próximo dia com vaga (só ao entrar no calendário).
+  if (autoAdvance && !selectedDate && selectedService) {
+    const next = await findNextAvailableDay(today);
+    if (next) {
+      selectedDate = next;
+      if (next.getMonth() !== month || next.getFullYear() !== year) calCursor = new Date(next.getFullYear(), next.getMonth(), 1);
+      await renderCalendar(false);
+      return;
+    }
   }
   renderSlots();
 }
@@ -241,7 +372,6 @@ async function renderCalendar() {
 async function renderSlots() {
   const list = $("slots-list");
   list.innerHTML = "";
-  $("to-step-3").disabled = true;
   if (!selectedDate || !selectedService) { show($("slots-empty"), false); $("slots-day-label").textContent = ""; return; }
   $("slots-day-label").textContent = `— ${fmtDateBR(selectedDate)}`;
   show($("slots-loading"), true);
@@ -257,15 +387,15 @@ async function renderSlots() {
     list.appendChild(b);
   });
   if (selectedTime && !slots.includes(selectedTime)) selectedTime = null;
-  $("to-step-3").disabled = !selectedTime;
 }
 
 function renderSummary() {
   if (!selectedService || !selectedDate || !selectedTime) return;
   const signal = Math.round(selectedService.price_cents * (settings.signal_percent || 0) / 100);
-  $("booking-summary").innerHTML = `<strong>${escapeHtml(selectedService.name)}</strong><br>
-    ${fmtDateBR(selectedDate)} às ${selectedTime} · ${selectedService.duration_min} min<br>
-    Total: <strong>${fmtBRL(selectedService.price_cents)}</strong>${signal ? `<br>Sinal via Pix: <strong>${fmtBRL(signal)}</strong> (restante no dia)` : ""}`;
+  $("booking-summary").innerHTML = `
+    <div class="summary-row"><span class="summary-label">SERVIÇO</span><strong>${escapeHtml(selectedService.name)}</strong></div>
+    <div class="summary-row"><span class="summary-label">QUANDO</span><strong>${fmtWhen(selectedDate, selectedTime)}</strong></div>
+    <div class="summary-row"><span class="summary-label">VALOR</span><strong>${fmtBRL(selectedService.price_cents)}</strong>${signal ? `<span class="muted"> · Sinal via Pix: ${fmtBRL(signal)}</span>` : ""}</div>`;
 }
 
 async function syncCalendar(booking) {
@@ -282,16 +412,14 @@ async function syncCalendar(booking) {
 }
 
 async function submitBooking() {
-  const err = $("form-error");
   const name = $("f-name").value.trim();
   const whats = onlyDigits($("f-whats").value);
   const cpf = onlyDigits($("f-cpf").value);
-  const fail = (m) => { err.textContent = m; show(err, true); };
-  show(err, false);
+  const fail = (m) => showToast(m);
   if (!selectedService || !selectedDate || !selectedTime) return fail("Escolha o procedimento, a data e o horário.");
-  if (name.length < 2) return fail("Informe seu nome.");
-  if (whats.length < 10) return fail("Informe um WhatsApp válido com DDD.");
-  if (cpf.length !== 11) return fail("Informe o CPF com 11 dígitos.");
+  if (name.length < 2) return fail("Digite seu nome.");
+  if (whats.length < 10) return fail("Digite seu WhatsApp.");
+  if (cpf.length !== 11) return fail("Digite seu CPF.");
   if (!supabase) return fail("Supabase não configurado. Configure o config.js (ver README).");
 
   const btn = $("confirm-booking");
@@ -327,9 +455,8 @@ async function submitBooking() {
     }
     lastBooking = booking;
 
-    [1, 2, 3].forEach((i) => show($(`step-${i}`), false));
-    show($("step-done"), true);
-    $("done-summary").innerHTML = `<strong>${escapeHtml(name)}</strong><br>${escapeHtml(selectedService.name)}<br>${fmtDateBR(selectedDate)} às ${selectedTime}<br>Total: <strong>${fmtBRL(selectedService.price_cents)}</strong>`;
+    showView("done");
+    $("done-summary").innerHTML = `<strong>${escapeHtml(name)}</strong><br>${escapeHtml(selectedService.name)}<br>${fmtWhen(selectedDate, selectedTime)}<br>Total: <strong>${fmtBRL(selectedService.price_cents)}</strong>`;
     const sigEl = $("done-signal");
     if (signal) { sigEl.textContent = `Sinal via Pix: ${fmtBRL(signal)}${settings.pix_key ? ` — chave Pix: ${settings.pix_key}` : ""}. O restante é pago no dia.`; show(sigEl, true); }
     else show(sigEl, false);
@@ -347,7 +474,7 @@ async function submitBooking() {
     $("done-my-whats").href = waLink(whats, myMsg);
     await loadBookingsForMonth(selectedDate.getFullYear(), selectedDate.getMonth());
   } catch (e) {
-    fail("Não foi possível confirmar: " + (e.message || e) + ". Tente outro horário.");
+    showToast("Não foi possível confirmar: " + (e.message || e) + ". Tente outro horário.");
   } finally {
     btn.disabled = false; btn.textContent = "Confirmar agendamento";
   }
@@ -537,8 +664,24 @@ function bindEvents() {
   $("cal-next").onclick = () => { calCursor.setMonth(calCursor.getMonth() + 1); renderCalendar(); };
   $("back-to-1").onclick = () => goStep(1);
   $("back-to-2").onclick = () => goStep(2);
-  $("to-step-3").onclick = () => { renderSummary(); goStep(3); };
+  $("back-to-list").onclick = () => goStep(1);
+  $("services-all").onclick = () => { servicesExpanded = !servicesExpanded; renderServices(); };
+  $("loc-badge").onclick = () => { show($("loc-tooltip"), $("loc-tooltip").hidden); };
+  $("stars-btn").onclick = () => { show($("stars-tooltip"), $("stars-tooltip").hidden); };
+  $("nextslot-btn").onclick = () => {
+    $("services-list").scrollIntoView({ behavior: "smooth", block: "start" });
+    showToast("Escolha o procedimento pra ver os horários.");
+  };
+  $("to-step-3").onclick = () => { if (!selectedTime) return showToast("Escolha um horário."); renderSummary(); goStep(3); };
   $("confirm-booking").onclick = submitBooking;
+  $("f-whats").addEventListener("input", (e) => {
+    const d = onlyDigits(e.target.value).slice(0, 11);
+    if (!d) { e.target.value = ""; return; }
+    if (d.length <= 2) e.target.value = `(${d}`;
+    else if (d.length <= 6) e.target.value = `(${d.slice(0, 2)}) ${d.slice(2)}`;
+    else if (d.length <= 10) e.target.value = `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+    else e.target.value = `(${d.slice(0, 2)}) ${d.slice(2, 3)} ${d.slice(3, 7)}-${d.slice(7)}`;
+  });
   $("done-pix-copy").onclick = async () => {
     const code = $("done-pix-code").textContent || "";
     try { await navigator.clipboard.writeText(code); $("done-pix-copy").textContent = "Código copiado!"; }
@@ -659,10 +802,7 @@ async function boot() {
   bindEvents();
   if (isConfigured) {
     await loadAll();
-    // Próximo horário (só informativo, como no original)
-    const today = new Date();
-    const slotsToday = selectedService ? computeSlots(today, selectedService) : [];
-    if (slotsToday.length) { $("next-slot").textContent = `PRÓXIMO HORÁRIO — Hoje, ${slotsToday[0]}`; show($("next-slot"), true); }
+    await renderNextSlot();
   }
   renderStudio();
   renderServices();

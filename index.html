@@ -18,37 +18,73 @@
       Configure o Supabase: copie <code>config.example.js</code> para <code>config.js</code> e preencha a URL e a anon key. Veja o README.
     </div>
 
-    <header class="hero">
+    <header class="topbar">
+      <span class="logo" id="studio-name">Sobrancelhas de Ouro</span>
+      <button class="loc-badge" id="loc-badge" type="button" hidden>📍 <span id="loc-badge-text"></span></button>
+      <div class="tooltip" id="loc-tooltip" hidden>
+        <strong>ONDE ESTAMOS</strong>
+        <p id="loc-tooltip-address"></p>
+      </div>
+    </header>
+
+    <section class="welcome">
       <div class="hero-image-wrap">
         <img id="hero-image" src="" alt="Sobrancelhas de Ouro" hidden>
         <div id="hero-fallback" class="hero-fallback">✦</div>
       </div>
-      <h1 id="studio-name">Sobrancelhas de Ouro</h1>
+      <p class="welcome-label">BEM-VINDA</p>
+      <h1 class="welcome-headline">o estúdio número 1 em design de sobrancelhas</h1>
       <p id="studio-tagline" class="tagline">O ouro está nos detalhes</p>
-      <p class="next-slot" id="next-slot" hidden></p>
-    </header>
+    </section>
+
+    <div class="stars-row">
+      <span class="stars" aria-label="Avaliação 5 de 5">★★★★★</span>
+      <button class="link-btn stars-btn" id="stars-btn" type="button">toque nas estrelas pra conhecer a gente ✨</button>
+      <div class="tooltip" id="stars-tooltip" hidden>
+        <strong>Experiência também</strong>
+        <p>Cuidado em cada detalhe, do atendimento ao acabamento — uma experiência feita para realçar o seu olhar.</p>
+      </div>
+    </div>
 
     <section class="card benefits-card" id="benefits-card" hidden>
       <h2>O que você recebe</h2>
       <div id="benefits-list" class="benefits"></div>
     </section>
 
+    <section class="card nextslot-card" id="nextslot-card" hidden>
+      <div class="nextslot-info">
+        <span class="nextslot-label">PRÓXIMO HORÁRIO</span>
+        <strong id="nextslot-value">carregando…</strong>
+      </div>
+      <button class="btn-dark nextslot-btn" id="nextslot-btn" type="button">Agendar</button>
+    </section>
+
     <section class="card">
       <ol class="steps" id="steps">
-        <li data-step="1" class="active">1 · Procedimento</li>
-        <li data-step="2">2 · Data</li>
-        <li data-step="3">3 · Seus dados</li>
+        <li data-step="1" class="active"><span class="step-dot">1</span><span>Procedimento</span></li>
+        <li data-step="2"><span class="step-dot">2</span><span>Data</span></li>
+        <li data-step="3"><span class="step-dot">3</span><span>Sinal</span></li>
       </ol>
 
       <!-- Passo 1 -->
       <div id="step-1" class="step">
-        <h2>Agende agora</h2>
+        <div class="services-head">
+          <h2>Agende agora ↓</h2>
+          <button class="link-btn" id="services-all" type="button" hidden>ver todos</button>
+        </div>
         <p class="muted">Escolha o procedimento para ver os horários livres.</p>
         <div id="services-list" class="services"></div>
         <div id="services-empty" class="empty" hidden>
           Nenhum procedimento cadastrado ainda.<br>
           O estúdio está configurando a agenda — volte em breve.
         </div>
+        <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>
+      </div>
+
+      <!-- Detalhe do serviço -->
+      <div id="step-detail" class="step" hidden>
+        <button class="link-btn" id="back-to-list" type="button">← Voltar aos procedimentos</button>
+        <div id="service-detail"></div>
       </div>
 
       <!-- Passo 2 -->
@@ -67,28 +103,29 @@
         <p id="slots-loading" class="muted" hidden>buscando horários…</p>
         <div id="slots-list" class="slots"></div>
         <p id="slots-empty" class="empty" hidden>100% horários preenchidos para este dia.</p>
-        <button id="to-step-3" class="btn-dark" disabled>Continuar</button>
+        <button id="to-step-3" class="btn-dark">Continuar</button>
+        <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>
       </div>
 
       <!-- Passo 3 -->
       <div id="step-3" class="step" hidden>
         <button class="link-btn" id="back-to-2">← Voltar à data</button>
         <h2>Seus dados</h2>
-        <label>Nome
-          <input id="f-name" type="text" placeholder="Como você gostaria de ser chamada(o)?" autocomplete="name">
-        </label>
-        <label>WhatsApp
-          <input id="f-whats" type="tel" placeholder="+55 (31) 9 9999-9999" autocomplete="tel">
-          <small>Seu WhatsApp é usado só pra confirmar e lembrar do seu horário. Nada de spam.</small>
-        </label>
-        <label>CPF
-          <input id="f-cpf" type="text" placeholder="000.000.000-00" inputmode="numeric">
-          <small>Seu CPF é usado só para emitir a cobrança do sinal. E fica só entre a gente.</small>
-        </label>
+        <p class="muted"><strong>Quase lá! ✨</strong><br>Só seus dados pra garantir o horário</p>
         <div id="booking-summary" class="summary"></div>
-        <p id="form-error" class="error" hidden></p>
+        <label class="caps">Seu nome
+          <input id="f-name" type="text" placeholder="Como podemos te chamar?" autocomplete="name">
+        </label>
+        <label class="caps">Seu WhatsApp
+          <span class="phone-wrap"><span class="phone-prefix">+55</span><input id="f-whats" type="tel" placeholder="(31) 9 9999-9999" autocomplete="tel"></span>
+          <small>Usamos seu WhatsApp só pra confirmar e lembrar do seu horário. Nada de spam.</small>
+        </label>
+        <label class="caps">Seu CPF
+          <input id="f-cpf" type="text" placeholder="000.000.000-00" inputmode="numeric">
+          <small>Usado só para emitir a cobrança do sinal.</small>
+        </label>
         <button id="confirm-booking" class="btn-dark">Confirmar agendamento</button>
-        <p class="muted center"><a id="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>
+        <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>
       </div>
 
       <!-- Confirmação -->
@@ -241,6 +278,7 @@
     </section>
   </main>
 </div>
+<div id="toast" class="toast" hidden></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
