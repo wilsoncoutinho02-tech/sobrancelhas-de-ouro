@@ -193,8 +193,9 @@ async function findNextAvailableDay(fromDate) {
 // Cartão PRÓXIMO HORÁRIO: o próximo horário livre real, de qualquer procedimento.
 async function renderNextSlot() {
   const card = $("nextslot-card"), value = $("nextslot-value"), btn = $("nextslot-btn");
-  if (!supabase || !services.length) { show(card, false); return; }
-  show(card, true);
+  if (!supabase || !services.length) { nextSlotAvailable = false; show(card, false); return; }
+  nextSlotAvailable = true;
+  show(card, !$("step-1").hidden);
   value.textContent = "carregando…";
   btn.disabled = true;
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -204,7 +205,7 @@ async function renderNextSlot() {
     const cand = nextSlotForService(svc, today);
     if (cand && (!found || cand.date < found.date || (toISODate(cand.date) === toISODate(found.date) && cand.time < found.time))) found = cand;
   }
-  if (!found) { value.textContent = "Sem horários nos próximos dias"; btn.disabled = true; return; }
+  if (!found) { nextSlotAvailable = false; value.textContent = "Sem horários nos próximos dias"; btn.disabled = true; return; }
   const diff = Math.round((new Date(found.date).setHours(0, 0, 0, 0) - today) / 86400000);
   value.textContent = diff === 0 ? `Hoje, ${found.time}` : diff === 1 ? `Amanhã, ${found.time}` : `${WEEKDAYS_SHORT[found.date.getDay()]}, ${found.date.getDate()} ${MONTHS_SHORT[found.date.getMonth()]} · ${found.time}`;
   btn.disabled = false;
@@ -219,7 +220,13 @@ function renderStudio() {
   else { hero.hidden = true; fb.hidden = false; }
   const whats = onlyDigits(settings.whatsapp || "");
   const msg = `Olá! Gostaria de falar com o ${settings.studio_name || "estúdio"}.`;
-  document.querySelectorAll(".talk-studio").forEach((a) => { a.href = whats ? waLink(whats, msg) : "#"; });
+  // Sem WhatsApp cadastrado, o link some em vez de ficar morto apontando para "#".
+  document.querySelectorAll(".talk-studio").forEach((a) => {
+    const p = a.closest("p");
+    if (whats) { a.href = waLink(whats, msg); if (p) p.style.display = ""; }
+    else if (p) p.style.display = "none";
+    else a.style.display = "none";
+  });
   const fl = $("float-whats");
   if (whats) { fl.href = waLink(whats, msg); fl.style.display = "flex"; }
   else { fl.style.display = "none"; }
@@ -273,7 +280,10 @@ function renderServiceDetail(svc) {
     <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>`;
   const whats = onlyDigits(settings.whatsapp || "");
   const talk = el.querySelector(".talk-studio");
-  if (talk) talk.href = whats ? waLink(whats, `Olá! Gostaria de falar sobre ${svc.name}.`) : "#";
+  if (talk) {
+    if (whats) talk.href = waLink(whats, `Olá! Gostaria de falar sobre ${svc.name}.`);
+    else { const p = talk.closest("p"); if (p) p.style.display = "none"; }
+  }
   $("detail-agendar").onclick = () => { selectedDate = null; selectedTime = null; goStep(2); renderCalendar(true); };
 }
 function showServiceDetail(svc) {
@@ -283,7 +293,8 @@ function showServiceDetail(svc) {
 
 function renderBenefits() {
   const card = $("benefits-card"), list = $("benefits-list");
-  show(card, benefits.length > 0);
+  // Só aparece na lista de serviços (nunca por cima de outra etapa).
+  show(card, benefits.length > 0 && !$("step-1").hidden);
   list.innerHTML = "";
   benefits.forEach((b) => {
     const d = document.createElement("div");
@@ -294,9 +305,20 @@ function renderBenefits() {
   });
 }
 
+// Seções da home: só aparecem na lista de serviços. Nas demais etapas a tela
+// é só stepper + etapa ativa (como no referência) — nada empilhado embaixo.
+let nextSlotAvailable = false;
 function showView(name) {
   const map = { list: "step-1", detail: "step-detail", date: "step-2", data: "step-3", done: "step-done" };
   ["step-1", "step-detail", "step-2", "step-3", "step-done"].forEach((id) => show($(id), id === map[name]));
+  const isList = name === "list";
+  show($("welcome-section"), isList);
+  show($("stars-row"), isList);
+  show($("booking-footer"), isList);
+  show($("benefits-card"), isList && benefits.length > 0);
+  show($("nextslot-card"), isList && nextSlotAvailable);
+  show($("loc-tooltip"), false);
+  show($("stars-tooltip"), false);
   const stepNum = name === "list" || name === "detail" ? 1 : name === "date" ? 2 : name === "data" ? 3 : 4;
   document.querySelectorAll("#steps li").forEach((li) => {
     const s = Number(li.dataset.step);
@@ -305,7 +327,9 @@ function showView(name) {
     const dot = li.querySelector(".step-dot");
     if (dot) dot.textContent = s < stepNum ? "✓" : String(s);
   });
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  // Rola até o topo do cartão das etapas — nunca para o topo da página.
+  const card = $("steps-card");
+  if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function goStep(n) { showView(n === 1 ? "list" : n === 2 ? "date" : "data"); }
 
@@ -330,12 +354,19 @@ function computeSlots(date, svc) {
   return slots;
 }
 
-async function renderCalendar(autoAdvance = false) {
-  const title = $("cal-title");
-  title.textContent = calCursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
-  $("selected-service-title").textContent = selectedService ? selectedService.name : "Escolha a data";
-  $("selected-service-meta").textContent = selectedService ? `${fmtBRL(selectedService.price_cents)} · ${selectedService.duration_min} min` : "";
-  await loadBookingsForMonth(calCursor.getFullYear(), calCursor.getMonth());
+// Dia da semana fechado em working_hours (sem horários cadastrados, não bloqueia tudo).
+function isDayClosed(date) {
+  if (!workingHours.length) return false;
+  const wh = workingHours.find((h) => h.weekday === date.getDay());
+  return !wh || !!wh.closed;
+}
+
+let calRenderToken = 0;
+let slotsRenderToken = 0;
+
+// Grade do mês, síncrona: monta os dias antes de qualquer await, então uma
+// falha ou lentidão no carregamento nunca deixa o mês vazio.
+function buildCalendarGrid() {
   const grid = $("calendar-grid");
   grid.innerHTML = "";
   const year = calCursor.getFullYear(), month = calCursor.getMonth();
@@ -348,20 +379,39 @@ async function renderCalendar(autoAdvance = false) {
     const btn = document.createElement("button");
     btn.textContent = d;
     const past = date < today;
-    btn.disabled = past || isBlocked(date);
+    const closed = isDayClosed(date);
+    btn.disabled = past || isBlocked(date) || closed;
+    if (closed && !past) btn.classList.add("closed");
     if (toISODate(date) === toISODate(today)) btn.classList.add("today");
     if (selectedDate && toISODate(date) === toISODate(selectedDate)) btn.classList.add("selected");
-    // Dia lotado: apagado, mas clicável (mostra "100% horários preenchidos").
-    if (selectedService && !past && !isBlocked(date) && computeSlots(date, selectedService).length === 0) btn.classList.add("full");
-    btn.onclick = () => { selectedDate = date; selectedTime = null; renderCalendar(); renderSlots(); };
+    // Dia lotado (aberto, sem vagas): apagado, mas clicável (mostra "100% horários preenchidos").
+    if (selectedService && !past && !isBlocked(date) && !closed && computeSlots(date, selectedService).length === 0) btn.classList.add("full");
+    btn.onclick = () => { selectedDate = date; selectedTime = null; renderCalendar(); };
     grid.appendChild(btn);
   }
+}
+
+async function renderCalendar(autoAdvance = false) {
+  const myToken = ++calRenderToken;
+  const title = $("cal-title");
+  title.textContent = calCursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  $("selected-service-title").textContent = selectedService ? selectedService.name : "Escolha a data";
+  $("selected-service-meta").textContent = selectedService ? `${fmtBRL(selectedService.price_cents)} · ${selectedService.duration_min} min` : "";
+  buildCalendarGrid();
+  try { await loadBookingsForMonth(calCursor.getFullYear(), calCursor.getMonth()); } catch (e) { /* mantém a grade com o cache */ }
+  if (myToken !== calRenderToken) return; // uma renderização mais recente assumiu
+  buildCalendarGrid();
+  const year = calCursor.getFullYear(), month = calCursor.getMonth();
+  const today = new Date(); today.setHours(0, 0, 0, 0);
   // Avanço automático para o próximo dia com vaga (só ao entrar no calendário).
+  // findNextAvailableDay retorna {date, time} — não um Date (esse erro quebrava
+  // o calendário e deixava a grade vazia ao trocar de mês).
   if (autoAdvance && !selectedDate && selectedService) {
     const next = await findNextAvailableDay(today);
+    if (myToken !== calRenderToken) return;
     if (next) {
-      selectedDate = next;
-      if (next.getMonth() !== month || next.getFullYear() !== year) calCursor = new Date(next.getFullYear(), next.getMonth(), 1);
+      selectedDate = next.date;
+      if (next.date.getMonth() !== month || next.date.getFullYear() !== year) calCursor = new Date(next.date.getFullYear(), next.date.getMonth(), 1);
       await renderCalendar(false);
       return;
     }
@@ -370,14 +420,22 @@ async function renderCalendar(autoAdvance = false) {
 }
 
 async function renderSlots() {
+  const myToken = ++slotsRenderToken;
   const list = $("slots-list");
   list.innerHTML = "";
-  if (!selectedDate || !selectedService) { show($("slots-empty"), false); $("slots-day-label").textContent = ""; return; }
-  $("slots-day-label").textContent = `— ${fmtDateBR(selectedDate)}`;
-  show($("slots-loading"), true);
-  await loadBookingsForMonth(selectedDate.getFullYear(), selectedDate.getMonth());
+  show($("slots-empty"), false);
+  show($("slots-closed"), false);
   show($("slots-loading"), false);
-  const slots = computeSlots(selectedDate, selectedService);
+  if (!selectedDate || !selectedService) { $("slots-day-label").textContent = ""; return; }
+  $("slots-day-label").textContent = `— ${fmtDateBR(selectedDate)}`;
+  // Dia fechado/bloqueado: mensagem própria, nunca "100% horários preenchidos".
+  if (isDayClosed(selectedDate) || isBlocked(selectedDate)) { show($("slots-closed"), true); return; }
+  show($("slots-loading"), true);
+  try { await loadBookingsForMonth(selectedDate.getFullYear(), selectedDate.getMonth()); } catch (e) { /* usa o cache */ }
+  if (myToken !== slotsRenderToken) return; // uma renderização mais recente assumiu
+  show($("slots-loading"), false);
+  // Sem duplicatas, mesmo se duas renderizações concorrerem.
+  const slots = [...new Set(computeSlots(selectedDate, selectedService))];
   show($("slots-empty"), slots.length === 0);
   slots.forEach((t) => {
     const b = document.createElement("button");
@@ -468,7 +526,8 @@ async function submitBooking() {
     $("done-sync").textContent = booking.calendar_synced ? "✓ Sincronizado com o Google Agenda." : "Agendamento salvo. Google Agenda: não sincronizado (verifique a conexão no painel ADM).";
     const studioWhats = onlyDigits(settings.whatsapp || "");
     const msg = `Olá! Sou ${name}, acabei de agendar ${selectedService.name} para ${fmtDateBR(selectedDate)} às ${selectedTime}. Pode confirmar, por favor?`;
-    $("done-whats").href = studioWhats ? waLink(studioWhats, msg) : "#";
+    show($("done-whats"), !!studioWhats);
+    if (studioWhats) $("done-whats").href = waLink(studioWhats, msg);
     // Botão "Receber no meu WhatsApp": abre o WhatsApp da própria cliente com o resumo (ainda pendente de aprovação).
     const myMsg = `Olá! Meu agendamento no ${settings.studio_name || "Sobrancelhas de Ouro"}: ${selectedService.name} — ${fmtDateBR(selectedDate)} às ${selectedTime}. Total: ${fmtBRL(selectedService.price_cents)}${signal ? ` — sinal via Pix: ${fmtBRL(signal)}` : ""}${settings.address ? `\nEndereço: ${settings.address}` : ""}\nA confirmação vai ser enviada pelo WhatsApp.`;
     $("done-my-whats").href = waLink(whats, myMsg);
@@ -660,8 +719,8 @@ function renderCalendarAdmin() {
 
 // ---------- eventos ----------
 function bindEvents() {
-  $("cal-prev").onclick = () => { calCursor.setMonth(calCursor.getMonth() - 1); renderCalendar(); };
-  $("cal-next").onclick = () => { calCursor.setMonth(calCursor.getMonth() + 1); renderCalendar(); };
+  $("cal-prev").onclick = () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); renderCalendar(); };
+  $("cal-next").onclick = () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); renderCalendar(); };
   $("back-to-1").onclick = () => goStep(1);
   $("back-to-2").onclick = () => goStep(2);
   $("back-to-list").onclick = () => goStep(1);

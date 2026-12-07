@@ -27,7 +27,7 @@
       </div>
     </header>
 
-    <section class="welcome">
+    <section class="welcome" id="welcome-section">
       <div class="hero-image-wrap">
         <img id="hero-image" src="" alt="Sobrancelhas de Ouro" hidden>
         <div id="hero-fallback" class="hero-fallback">✦</div>
@@ -37,10 +37,10 @@
       <p id="studio-tagline" class="tagline">O ouro está nos detalhes</p>
     </section>
 
-    <div class="stars-row">
+    <div class="stars-row" id="stars-row">
       <span class="stars" aria-label="Avaliação 5 de 5">★★★★★</span>
       <button class="link-btn stars-btn" id="stars-btn" type="button">toque nas estrelas pra conhecer a gente ✨</button>
-      <div class="tooltip" id="stars-tooltip" hidden>
+      <div class="tooltip stars-tooltip" id="stars-tooltip" hidden>
         <strong>Experiência também</strong>
         <p>Cuidado em cada detalhe, do atendimento ao acabamento — uma experiência feita para realçar o seu olhar.</p>
       </div>
@@ -59,7 +59,7 @@
       <button class="btn-dark nextslot-btn" id="nextslot-btn" type="button">Agendar</button>
     </section>
 
-    <section class="card">
+    <section class="card" id="steps-card">
       <ol class="steps" id="steps">
         <li data-step="1" class="active"><span class="step-dot">1</span><span>Procedimento</span></li>
         <li data-step="2"><span class="step-dot">2</span><span>Data</span></li>
@@ -103,6 +103,7 @@
         <p id="slots-loading" class="muted" hidden>buscando horários…</p>
         <div id="slots-list" class="slots"></div>
         <p id="slots-empty" class="empty" hidden>100% horários preenchidos para este dia.</p>
+        <p id="slots-closed" class="empty" hidden>Estúdio fechado neste dia.</p>
         <button id="to-step-3" class="btn-dark">Continuar</button>
         <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>
       </div>
@@ -151,7 +152,7 @@
 
     <a id="float-whats" class="float-whats" href="#" target="_blank" rel="noopener" aria-label="WhatsApp">✆</a>
 
-    <footer class="footer">
+    <footer class="footer" id="booking-footer">
       <p id="footer-address"></p>
       <p id="footer-hours" class="muted"></p>
       <p class="muted small">Sobrancelhas de Ouro — agendamento online</p>
