@@ -232,9 +232,12 @@ function renderStudio() {
     else if (p) p.style.display = "none";
     else a.style.display = "none";
   });
+  // Avatar da Bee: aparece sempre. Com WhatsApp cadastrado, abre a conversa;
+  // sem WhatsApp, o clique avisa em vez de navegar (nunca aponta para "#").
   const fl = $("float-whats");
-  if (whats) { fl.href = waLink(whats, msg); fl.style.display = "flex"; }
-  else { fl.style.display = "none"; }
+  if (whats) { fl.href = waLink(whats, msg); fl.target = "_blank"; }
+  else { fl.removeAttribute("href"); fl.removeAttribute("target"); }
+  fl.style.display = "flex";
   const badge = locationBadgeText();
   show($("loc-badge"), !!badge);
   $("loc-badge-text").textContent = badge;
@@ -764,6 +767,10 @@ function bindEvents() {
     $("services-list").scrollIntoView({ behavior: "smooth", block: "start" });
     showToast("Escolha o procedimento pra ver os horários.");
   };
+  // Avatar da Bee: sem WhatsApp cadastrado, o clique só avisa — nunca navega.
+  $("float-whats").addEventListener("click", (e) => {
+    if (!onlyDigits(settings.whatsapp || "")) { e.preventDefault(); showToast("O WhatsApp do estúdio ainda não foi configurado."); }
+  });
   $("to-step-3").onclick = () => { if (!selectedTime) return showToast("Escolha um horário."); renderSummary(); goStep(3); };
   $("confirm-booking").onclick = submitBooking;
   $("f-whats").addEventListener("input", (e) => {
