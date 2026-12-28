@@ -5,11 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sobrancelhas de Ouro — Agendamento</title>
 <meta name="description" content="Agende seu horário no estúdio Sobrancelhas de Ouro. Design de sobrancelhas com atendimento personalizado.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a0805">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="S. de Ouro">
 <link rel="stylesheet" href="styles.css">
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
+<!-- Tela de inicialização (splash) do PWA — some sozinha, ver script no fim do body -->
+<div id="splash" class="splash" aria-hidden="true">
+  <div class="splash-glow"></div>
+  <img class="splash-logo" src="assets/logo-s.jpg" alt="">
+  <p class="splash-name">Sobrancelhas <em>de Ouro</em></p>
+  <p class="splash-tagline">O OURO ESTÁ NOS DETALHES</p>
+</div>
 <div id="app">
 
   <!-- ============ PÁGINA DA CLIENTE ============ -->
@@ -287,5 +302,29 @@
 </div>
 <div id="toast" class="toast" hidden></div>
 <script type="module" src="app.js"></script>
+<script>
+// Splash do PWA: só na abertura (não no ADM, não a cada navegação interna).
+// Some sozinha mesmo se algo falhar; o app.js roda por baixo sem atraso.
+(function () {
+  var splash = document.getElementById("splash");
+  if (!splash) return;
+  var seen = false;
+  try { seen = sessionStorage.getItem("sdo-splash-seen") === "1"; } catch (e) {}
+  if (seen || location.hash.indexOf("#/adm") === 0) { splash.remove(); return; }
+  try { sessionStorage.setItem("sdo-splash-seen", "1"); } catch (e) {}
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var hideAfter = reduced ? 500 : 1750;   // começa o fade
+  var removeAfter = reduced ? 750 : 2250; // sai do DOM
+  setTimeout(function () { splash.classList.add("splash-hide"); }, hideAfter);
+  setTimeout(function () { splash.remove(); }, removeAfter);
+  setTimeout(function () { if (splash.parentNode) splash.remove(); }, 4000); // segurança
+})();
+// Service worker do PWA (caminho relativo: funciona no subpath do GitHub Pages).
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}
+</script>
 </body>
 </html>

@@ -142,3 +142,33 @@ label small{display:block;font-weight:400;color:var(--muted);font-size:12px;marg
 .preview{max-width:100%;max-height:180px;border-radius:12px;margin-top:8px}
 .help{background:#fdf6e0;border:1px solid var(--gold);border-radius:12px;padding:12px;font-size:14px}
 @media (max-width:560px){.form-grid{grid-template-columns:1fr}}
+
+/* ===== Splash (tela de inicialização do PWA) ===== */
+.splash{position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;transition:opacity .45s ease}
+.splash-hide{opacity:0;pointer-events:none}
+.splash-glow{position:absolute;inset:0;background:
+  radial-gradient(ellipse 90% 55% at 50% 42%,rgba(201,162,39,.38),rgba(201,162,39,.12) 45%,transparent 70%),
+  radial-gradient(ellipse 70% 40% at 0% 100%,rgba(201,162,39,.20),transparent 65%),
+  radial-gradient(ellipse 70% 40% at 100% 100%,rgba(201,162,39,.20),transparent 65%),
+  linear-gradient(to bottom,#000 0%,#0a0805 55%,#000 100%)}
+.splash-glow::after{content:"";position:absolute;inset:0;background-image:
+  radial-gradient(1.5px 1.5px at 18% 30%,rgba(247,234,208,.9),transparent 100%),
+  radial-gradient(1px 1px at 78% 22%,rgba(247,234,208,.7),transparent 100%),
+  radial-gradient(1.5px 1.5px at 86% 58%,rgba(230,207,126,.8),transparent 100%),
+  radial-gradient(1px 1px at 12% 66%,rgba(230,207,126,.7),transparent 100%),
+  radial-gradient(1px 1px at 64% 78%,rgba(247,234,208,.6),transparent 100%),
+  radial-gradient(1.5px 1.5px at 34% 84%,rgba(230,207,126,.7),transparent 100%),
+  radial-gradient(1px 1px at 50% 14%,rgba(247,234,208,.6),transparent 100%),
+  radial-gradient(1px 1px at 28% 48%,rgba(247,234,208,.5),transparent 100%);
+  animation:splash-twinkle 1.8s ease-in-out infinite alternate}
+.splash-logo{position:relative;width:min(56vw,240px);height:auto;mix-blend-mode:screen;animation:splash-logo-in 1s cubic-bezier(.22,.8,.36,1) both}
+.splash-name{position:relative;margin:18px 16px 0;text-align:center;font-family:Georgia,"Times New Roman",serif;font-size:clamp(28px,8vw,38px);line-height:1.15;color:#e6cf7e;animation:splash-rise .8s ease .45s both}
+.splash-name em{font-style:italic;color:#f7ead0}
+.splash-tagline{position:relative;margin:14px 16px 0;text-align:center;font-size:11px;letter-spacing:.34em;text-indent:.34em;color:rgba(247,234,208,.85);animation:splash-rise .8s ease .75s both}
+@keyframes splash-logo-in{from{opacity:0;transform:scale(.92);filter:brightness(.7)}to{opacity:1;transform:scale(1);filter:brightness(1.08)}}
+@keyframes splash-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes splash-twinkle{from{opacity:.45}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  .splash-logo,.splash-name,.splash-tagline,.splash-glow::after{animation:none}
+  .splash{transition:opacity .2s ease}
+}
