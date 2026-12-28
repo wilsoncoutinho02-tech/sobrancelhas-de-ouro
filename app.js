@@ -936,22 +936,49 @@ function bindEvents() {
 
   $("cal-verify").onclick = async () => {
     if (!supabase) return;
+    const btn = $("cal-verify");
+    btn.disabled = true;
+    $("cal-status").textContent = "verificando…";
     try {
+      // Health-check de verdade: a função confere os secrets e testa a
+      // troca do refresh token no Google, sem criar evento.
       const { data, error } = await supabase.functions.invoke("create-calendar-event", { body: { ping: true } });
       if (error) throw error;
-      if (data && data.configured) {
+      if (data && data.connected) {
         // Grava o estado: é essa flag que libera a sincronização dos
         // novos agendamentos (syncCalendar). Sem gravar, nada sincroniza.
-        await supabase.from("settings").update({ calendar_connected: true }).eq("id", 1);
+        const payload = { calendar_connected: true };
+        if (data.account) payload.calendar_account_email = data.account;
+        const { error: saveError } = await supabase.from("settings").update(payload).eq("id", 1);
+        if (saveError) throw new Error("conectou, mas não consegui gravar o estado: " + saveError.message);
         settings.calendar_connected = true;
+        if (data.account) settings.calendar_account_email = data.account;
         renderCalendarAdmin();
         showToast("Google Agenda conectado! Novos agendamentos já criam evento.");
       } else {
+        // Mostra o erro real (ex.: invalid_client = secret do Supabase
+        // não combina com a autorização) em vez de "não configurado".
+        settings.calendar_connected = false;
+        await supabase.from("settings").update({ calendar_connected: false }).eq("id", 1);
         const missing = data && Array.isArray(data.missing) && data.missing.length ? ` — faltam: ${data.missing.join(", ")}` : "";
-        $("cal-status").textContent = `não configurado (ver README, passo 7)${missing}`;
+        const reason = (data && (data.reason || data.error)) || "resposta inesperada da função";
+        $("cal-status").textContent = `não conectado: ${reason}${missing}`;
+        showToast("Google Agenda não conectou — veja o status acima.", 5000);
       }
-    } catch {
-      $("cal-status").textContent = "não configurado (função não encontrada / sem credenciais)";
+    } catch (e) {
+      // Erro de transporte/função: mostra a mensagem real.
+      let detail = String((e && e.message) || e);
+      try {
+        const ctx = e && e.context;
+        if (ctx && typeof ctx.json === "function") {
+          const body = await ctx.json();
+          if (body && (body.reason || body.error)) detail = body.reason || body.error;
+        }
+      } catch { /* mantém a mensagem original */ }
+      $("cal-status").textContent = `erro ao verificar: ${detail}`;
+      showToast("Erro ao verificar a conexão — veja o status acima.", 5000);
+    } finally {
+      btn.disabled = false;
     }
   };
   $("cal-resync").onclick = async () => {

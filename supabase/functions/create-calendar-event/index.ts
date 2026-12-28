@@ -5,6 +5,15 @@
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN,
 //   GOOGLE_CALENDAR_ID (geralmente "primary")
 //
+// Payloads aceitos:
+//   { ping: true }                          -> health-check (botão
+//                                              "Verificar conexão" do painel):
+//                                              confere os 4 secrets e testa a
+//                                              troca do refresh token no Google
+//                                              SEM criar evento.
+//   { booking: {...}, studio: {...} }       -> cria o evento (painel/site).
+//   { nome, data, hora, ... }               -> idem, formato achatado.
+//
 // Se as credenciais não estiverem configuradas, retorna
 // { synced: false, configured: false } — o agendamento JÁ foi salvo
 // no Supabase e nunca falha por causa do Google Agenda.
@@ -16,15 +25,22 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const REQUIRED_SECRETS = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"];
+const jsonHeaders = { ...corsHeaders, "Content-Type": "application/json" };
 
-function missingSecrets(): string[] {
-  return REQUIRED_SECRETS.filter((name) => !Deno.env.get(name));
+// GOOGLE_CALENDAR_ID entra na conferência (são 4 secrets), mas a criação
+// do evento cai para "primary" se ele faltar.
+const REQUIRED_SECRETS = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "GOOGLE_CALENDAR_ID"];
+const OAUTH_SECRETS = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"];
+
+function missingSecrets(names: string[] = REQUIRED_SECRETS): string[] {
+  return names.filter((name) => !Deno.env.get(name));
 }
 
-async function getAccessToken(): Promise<{ token: string } | { error: string }> {
-  const missing = missingSecrets();
-  if (missing.length) return { error: `secrets faltando: ${missing.join(", ")}` };
+type AuthResult = { token: string } | { error: string; code?: string };
+
+async function getAccessToken(): Promise<AuthResult> {
+  const missing = missingSecrets(OAUTH_SECRETS);
+  if (missing.length) return { error: `secrets faltando: ${missing.join(", ")}`, code: "missing_secrets" };
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -36,13 +52,65 @@ async function getAccessToken(): Promise<{ token: string } | { error: string }> 
     }),
   });
   if (!res.ok) {
-    // invalid_grant aqui = refresh token revogado/expirado: gerar outro
-    // autorizando de novo na conta dona da agenda (ver README, passo 7).
+    // Erros típicos do Google:
+    //   invalid_client = GOOGLE_CLIENT_SECRET não combina com o
+    //     GOOGLE_CLIENT_ID (ex.: secret antigo no Supabase e novo na
+    //     autorização) — atualizar o secret no Supabase.
+    //   invalid_grant  = refresh token revogado/expirado — gerar outro
+    //     autorizando de novo na conta dona da agenda (README, passo 7).
     const text = await res.text();
-    return { error: `Google OAuth: ${res.status} ${text.slice(0, 200)}` };
+    let code = "";
+    let description = "";
+    try {
+      const parsed = JSON.parse(text);
+      code = String(parsed.error || "");
+      description = String(parsed.error_description || "");
+    } catch { /* corpo não-JSON: usa o texto cru abaixo */ }
+    const detail = [code, description].filter(Boolean).join(" — ") || text.slice(0, 200);
+    return { error: `Google OAuth ${res.status}: ${detail}`, code: code || `http_${res.status}` };
   }
   const data = await res.json();
-  return data.access_token ? { token: data.access_token } : { error: "Google OAuth sem access_token" };
+  return data.access_token ? { token: data.access_token } : { error: "Google OAuth sem access_token", code: "no_access_token" };
+}
+
+// Health-check do botão "Verificar conexão": NÃO cria evento. Confere os
+// 4 secrets e testa de verdade a troca do refresh token. Sempre HTTP 200
+// com o status no corpo — assim o painel mostra o erro real em vez de
+// traduzir qualquer falha para "não configurado".
+async function healthCheck(): Promise<Response> {
+  const missing = missingSecrets();
+  if (missingSecrets(OAUTH_SECRETS).length) {
+    return new Response(JSON.stringify({
+      connected: false, configured: false, missing,
+      error: "missing_secrets",
+      reason: `Faltam secrets no Supabase: ${missing.join(", ")}`,
+    }), { headers: jsonHeaders });
+  }
+  const auth = await getAccessToken();
+  if ("error" in auth) {
+    return new Response(JSON.stringify({
+      connected: false, configured: missing.length === 0, missing,
+      error: auth.code || "oauth_error", reason: auth.error,
+    }), { headers: jsonHeaders });
+  }
+  // Token trocou: tenta identificar a agenda (primary = e-mail da conta).
+  // O escopo calendar.events pode não liberar essa leitura; se falhar,
+  // a conexão continua válida, só sem o nome da conta.
+  const calendarId = Deno.env.get("GOOGLE_CALENDAR_ID") || "primary";
+  let account = "";
+  try {
+    const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}`, {
+      headers: { Authorization: `Bearer ${auth.token}` },
+    });
+    if (res.ok) {
+      const cal = await res.json();
+      account = String(cal.id || "");
+    }
+  } catch { /* identificação é opcional */ }
+  return new Response(JSON.stringify({
+    connected: true, configured: true, missing,
+    calendar_id: calendarId, account,
+  }), { headers: jsonHeaders });
 }
 
 // O Postgres devolve colunas `time` como "09:00:00"; o Google espera
@@ -55,17 +123,29 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const body = await req.json().catch(() => ({}));
-    if (body.ping) {
-      const missing = missingSecrets();
-      return new Response(JSON.stringify({ configured: missing.length === 0, missing }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    // Verificação de conexão ANTES de qualquer validação de evento:
+    // ping explícito ou payload sem campos de evento = health-check.
+    const hasEventFields = !!(body.booking || body.nome || body.data || body.hora);
+    if (body.ping || body.health || body.verify || !hasEventFields) {
+      return await healthCheck();
     }
-    const booking = body.booking;
-    if (!booking || !booking.date || !booking.start_time) {
-      return new Response(JSON.stringify({ synced: false, reason: "booking inválido" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    // Aceita { booking: {...} } (site/painel) e o formato achatado
+    // { nome, data, hora, servico, whatsapp, valor }.
+    const booking = body.booking || {
+      client_name: body.nome,
+      client_whatsapp: body.whatsapp || body.telefone || "",
+      service_name: body.servico || body.procedimento || "Agendamento",
+      price_cents: body.price_cents ?? (body.valor != null ? Math.round(Number(body.valor) * 100) : 0),
+      date: body.data,
+      start_time: body.hora,
+      end_time: body.hora_fim || body.hora,
+    };
+    if (!booking.date || !booking.start_time) {
+      return new Response(JSON.stringify({ synced: false, reason: "booking inválido: data e hora são obrigatórias" }), { status: 400, headers: jsonHeaders });
     }
     const auth = await getAccessToken();
     if ("error" in auth) {
-      return new Response(JSON.stringify({ synced: false, configured: missingSecrets().length === 0, reason: auth.error }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ synced: false, configured: missingSecrets(OAUTH_SECRETS).length === 0, error: auth.code, reason: auth.error }), { headers: jsonHeaders });
     }
     const calendarId = Deno.env.get("GOOGLE_CALENDAR_ID") || "primary";
     // America/Sao_Paulo — o estúdio está no Brasil (fuso do usuário).
@@ -76,7 +156,7 @@ serve(async (req) => {
       description: `Cliente: ${booking.client_name}\nWhatsApp: ${booking.client_whatsapp}\nServiço: ${booking.service_name}\nValor: R$ ${((booking.price_cents || 0) / 100).toFixed(2)}`,
       start: { dateTime: start, timeZone: "America/Sao_Paulo" },
       end: { dateTime: end, timeZone: "America/Sao_Paulo" },
-      location: body.studio?.address || "",
+      location: body.studio?.address || body.endereco || "",
     };
     const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`, {
       method: "POST",
@@ -85,11 +165,11 @@ serve(async (req) => {
     });
     if (!res.ok) {
       const text = await res.text();
-      return new Response(JSON.stringify({ synced: false, reason: `Google Calendar: ${res.status} ${text.slice(0, 200)}` }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ synced: false, reason: `Google Calendar: ${res.status} ${text.slice(0, 200)}` }), { headers: jsonHeaders });
     }
     const created = await res.json();
-    return new Response(JSON.stringify({ synced: true, eventId: created.id }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ synced: true, eventId: created.id }), { headers: jsonHeaders });
   } catch (e) {
-    return new Response(JSON.stringify({ synced: false, reason: String(e?.message || e) }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ synced: false, reason: String(e?.message || e) }), { status: 500, headers: jsonHeaders });
   }
 });
