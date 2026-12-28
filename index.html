@@ -313,11 +313,11 @@
   if (seen || location.hash.indexOf("#/adm") === 0) { splash.remove(); return; }
   try { sessionStorage.setItem("sdo-splash-seen", "1"); } catch (e) {}
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var hideAfter = reduced ? 500 : 1750;   // começa o fade
-  var removeAfter = reduced ? 750 : 2250; // sai do DOM
+  var hideAfter = reduced ? 500 : 3450;   // começa o fade (splash de ~4s)
+  var removeAfter = reduced ? 750 : 4000; // sai do DOM
   setTimeout(function () { splash.classList.add("splash-hide"); }, hideAfter);
   setTimeout(function () { splash.remove(); }, removeAfter);
-  setTimeout(function () { if (splash.parentNode) splash.remove(); }, 4000); // segurança
+  setTimeout(function () { if (splash.parentNode) splash.remove(); }, 6000); // segurança
 })();
 // Service worker do PWA (caminho relativo: funciona no subpath do GitHub Pages).
 if ("serviceWorker" in navigator) {
