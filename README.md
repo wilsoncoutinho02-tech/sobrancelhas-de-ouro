@@ -110,12 +110,34 @@ Escolha **uma** opção:
 4. Apague o agendamento de teste no painel quando terminar.
 
 ### 7) Conectar o Google Agenda
-1. No Google Cloud Console (https://console.cloud.google.com), crie um projeto, ative a **Google Calendar API** e crie credenciais OAuth 2.0 (ou uma conta de serviço).
-2. No Supabase, vá em **Edge Functions** → `create-calendar-event` → **Secrets** e configure:
-   - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`
-   - `GOOGLE_CALENDAR_ID` (geralmente `primary`)
-3. Faça deploy da função (ver `supabase/functions/create-calendar-event/README` no próprio arquivo, ou use o Supabase CLI: `supabase functions deploy create-calendar-event`).
-4. No painel ADM, aba **Google Agenda**, clique em **Verificar conexão**. Quando estiver configurado, cada novo agendamento cria um evento; quando não estiver, o agendamento fica com o selo “não sincronizado” e continua salvo no Supabase.
+
+A conta que autoriza é a **dona da agenda onde os eventos vão cair** — no Sobrancelhas de Ouro, a conta da **Beatriz**, não a do Will. O projeto do Google Cloud pode ficar na conta do Will (ele administra); a Beatriz só faz a autorização (passo 7.3). Nenhum segredo vai para chat, arquivo ou commit: só para as **Secrets do Supabase**.
+
+#### 7.1) Google Cloud Console (conta do Will)
+1. https://console.cloud.google.com → criar projeto (ex.: `sobrancelhas-de-ouro`).
+2. **APIs e serviços → Biblioteca** → ativar **Google Calendar API**.
+3. **APIs e serviços → Tela de consentimento OAuth**: tipo **Externo**, nome do app `Sobrancelhas de Ouro`, e-mail de suporte do Will. Em **Escopos**, adicionar só `https://www.googleapis.com/auth/calendar.events` (criar eventos; não lê a agenda dela).
+4. **Publicar o app** (status "Em produção"). ⚠️ Se ficar em "Teste", o refresh token **expira em 7 dias** e a sincronização para sozinha. Sem verificação do Google, a Beatriz verá um aviso de "app não verificado" na autorização — é esperado (passo 7.3).
+5. **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth**: tipo **Aplicativo da Web**, nome `sobrancelhas-agenda`, em **URIs de redirecionamento autorizados** adicionar exatamente `https://developers.google.com/oauthplayground`. Guardar o **Client ID** e o **Client Secret** gerados.
+
+#### 7.2) Deploy da Edge Function (Supabase)
+1. Supabase → projeto `sobrancelhas-de-ouro` → **Edge Functions → Deploy a new function** → nome exato `create-calendar-event` → colar o conteúdo de `supabase/functions/create-calendar-event/index.ts` → Deploy. (Alternativa: `supabase functions deploy create-calendar-event` via CLI.)
+2. **Edge Functions → Secrets** → adicionar `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` (do passo 7.1) e `GOOGLE_CALENDAR_ID` = `primary` (agenda principal da Beatriz; se ela preferir uma agenda separada "Sobrancelhas de Ouro" na conta dela, usar o ID dessa agenda, que aparece nas configurações dela no Google Agenda).
+
+#### 7.3) Autorização da Beatriz (único passo dela — gera o refresh token)
+1. Abrir https://developers.google.com/oauthplayground **logado na conta da Beatriz** (conferir o avatar/e-mail no canto — se estiver na conta do Will, trocar antes de continuar).
+2. Engrenagem (⚙️) → marcar **Use your own OAuth credentials** → colar Client ID e Client Secret do passo 7.1 → Close.
+3. No campo de escopo (Step 1), colar `https://www.googleapis.com/auth/calendar.events` → **Authorize APIs**.
+4. O Google pede login/confirmação da Beatriz e mostra o aviso de app não verificado: clicar em **Avançado → Acessar Sobrancelhas de Ouro (não seguro)** → **Continuar/Permitir**.
+5. De volta ao Playground (Step 2), clicar em **Exchange authorization code for tokens** e copiar o **Refresh token**.
+6. Supabase → **Edge Functions → Secrets** → adicionar `GOOGLE_REFRESH_TOKEN` com esse valor. Não mandar o token por chat/WhatsApp; colar direto na tela de Secrets.
+
+#### 7.4) Ligar no painel
+1. Painel ADM → aba **Google Agenda** → **Verificar conexão**: tem que mostrar "conectado" (isso grava `calendar_connected` e libera a sincronização dos novos agendamentos).
+2. **Sincronizar pendentes**: cria evento para os agendamentos de hoje em diante que estavam "não sincronizado".
+3. Teste: fazer um agendamento de teste no site e conferir o evento na agenda da Beatriz; apagar o teste depois.
+
+Se um dia parar de sincronizar com erro `invalid_grant`, o refresh token foi revogado/expirou: repetir o passo 7.3 e trocar a secret. A Beatriz pode revogar quando quiser em https://myaccount.google.com/permissions.
 
 ### 8) Colocar a URL no Instagram
 1. Copie a URL pública do passo 5.

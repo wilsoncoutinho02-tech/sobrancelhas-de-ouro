@@ -939,10 +939,42 @@ function bindEvents() {
     try {
       const { data, error } = await supabase.functions.invoke("create-calendar-event", { body: { ping: true } });
       if (error) throw error;
-      $("cal-status").textContent = data && data.configured ? "conectado" : "não configurado (ver README, passo 7)";
+      if (data && data.configured) {
+        // Grava o estado: é essa flag que libera a sincronização dos
+        // novos agendamentos (syncCalendar). Sem gravar, nada sincroniza.
+        await supabase.from("settings").update({ calendar_connected: true }).eq("id", 1);
+        settings.calendar_connected = true;
+        renderCalendarAdmin();
+        showToast("Google Agenda conectado! Novos agendamentos já criam evento.");
+      } else {
+        const missing = data && Array.isArray(data.missing) && data.missing.length ? ` — faltam: ${data.missing.join(", ")}` : "";
+        $("cal-status").textContent = `não configurado (ver README, passo 7)${missing}`;
+      }
     } catch {
       $("cal-status").textContent = "não configurado (função não encontrada / sem credenciais)";
     }
+  };
+  $("cal-resync").onclick = async () => {
+    if (!supabase) return;
+    if (!settings.calendar_connected) return showToast("Conecte primeiro: clique em “Verificar conexão”.");
+    const today = toISODate(new Date());
+    const { data: pending, error } = await supabase.from("bookings").select("*")
+      .eq("calendar_synced", false).in("status", ["pending", "confirmed"])
+      .gte("date", today).order("date").order("start_time");
+    if (error) return showToast("Não consegui listar os pendentes: " + error.message);
+    if (!pending || !pending.length) return showToast("Nenhum agendamento pendente de sincronização.");
+    if (!confirm(`Criar evento no Google Agenda para ${pending.length} agendamento(s) pendente(s)?`)) return;
+    let ok = 0;
+    for (const booking of pending) {
+      const sync = await syncCalendar(booking);
+      if (sync.synced) {
+        await supabase.from("bookings").update({ calendar_synced: true, calendar_event_id: sync.eventId }).eq("id", booking.id);
+        ok++;
+      }
+    }
+    showToast(ok === pending.length ? `${ok} agendamento(s) sincronizado(s) ✓` : `${ok} de ${pending.length} sincronizados — confira os demais.`);
+    await loadBookingsForMonths(new Date().getFullYear(), new Date().getMonth(), 3);
+    loadAdminBookings();
   };
   $("cal-connect").onclick = () => { show($("cal-connect-help"), true); };
   $("cal-disconnect").onclick = async () => {

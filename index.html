@@ -289,11 +289,12 @@
       <p>Conta conectada: <strong id="cal-account">—</strong></p>
       <div class="row">
         <button id="cal-verify" class="btn-dark">Verificar conexão</button>
+        <button id="cal-resync" class="btn-ghost">Sincronizar pendentes</button>
         <button id="cal-connect" class="btn-ghost">Conectar / adicionar conta</button>
         <button id="cal-disconnect" class="btn-ghost">Deslogar / desconectar</button>
       </div>
       <div id="cal-connect-help" class="help" hidden>
-        <p><strong>Para conectar de verdade:</strong> crie as credenciais no Google Cloud Console (Calendar API), configure as secrets <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GOOGLE_REFRESH_TOKEN</code> e <code>GOOGLE_CALENDAR_ID</code> na Edge Function <code>create-calendar-event</code> no Supabase, faça o deploy da função e depois clique em “Verificar conexão”.</p>
+        <p><strong>Para conectar de verdade:</strong> crie as credenciais no Google Cloud Console (Calendar API), gere o refresh token autorizando <strong>na conta dona da agenda</strong> (a da Beatriz — é na agenda dela que os eventos caem), configure as secrets <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GOOGLE_REFRESH_TOKEN</code> e <code>GOOGLE_CALENDAR_ID</code> no Supabase, faça o deploy da Edge Function <code>create-calendar-event</code> e depois clique em “Verificar conexão” e em “Sincronizar pendentes”.</p>
         <p>Veja o passo 7 do README.</p>
       </div>
       <p class="muted small">Desconectar aqui para de salvar novos eventos no Google Agenda. Não apaga os eventos já criados nem revoga a conexão do Google no Muse.</p>
