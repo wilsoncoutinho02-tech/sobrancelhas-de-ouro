@@ -25,7 +25,7 @@ Acesse adicionando `/adm` no final da URL do site (também aceita `#/adm`).
 No painel você faz tudo sozinho:
 - **Agendamentos:** lista agrupada por dia, mudar status (pendente / confirmado / cancelado / concluído), botão de WhatsApp da cliente
 - **Procedimentos:** criar, editar e excluir serviços (nome, preço, duração, descrição, itens incluídos) e subir a imagem de cada procedimento (upload para o Supabase Storage; aparece na tela de detalhe do procedimento)
-- **Horários:** definir horário de funcionamento por dia da semana e bloquear dias específicos
+- **Horários:** definir horário de funcionamento e o almoço (opcional) por dia da semana e bloquear dias específicos. Com almoço, o último atendimento da manhã termina até o início dele e a tarde recomeça no fim do almoço; os dois campos vazios = sem almoço naquele dia
 - **Benefícios:** aba “O que você recebe”, com imagem + texto por item (upload para o Supabase Storage)
 - **Estúdio:** editar nome, frase de destaque, WhatsApp, endereço, Instagram, chave Pix e % do sinal; trocar a imagem da página inicial (com prévia e voltar à imagem padrão)
 - **Google Agenda:** ver a conta conectada, verificar a conexão, conectar e desconectar. Desconectar é no nível do painel: para de salvar novos eventos lá, mas **não apaga** os eventos já criados nem revoga a conexão do Google no Muse.
@@ -66,6 +66,8 @@ Supabase (plano grátis)
 4. Confira em **Table Editor** que apareceram: `services`, `working_hours`, `blocked_days`, `bookings`, `clients`, `benefits`, `settings`.
 
 > O arquivo `supabase/seed.sql` é **vazio por design**: nenhum serviço, preço, WhatsApp ou Pix é inventado. Você cadastra tudo no painel ADM.
+>
+> **Banco que já existe:** em vez de rodar o `schema.sql` inteiro, aplique as migrações de `supabase/migrations/` na ordem (são idempotentes). A `002_working_hours_lunch.sql` cria as colunas do horário de almoço — sem ela, a página pública funciona normalmente (sem almoço), mas o ADM não consegue salvar um almoço.
 
 ### 3) Criar o bucket de imagens (se o SQL não criar)
 1. Vá em **Storage** → **New bucket** → nome `studio-images` → marque **Public bucket** → Create.
@@ -163,6 +165,7 @@ Se um dia parar de sincronizar com erro `invalid_grant`, o refresh token foi rev
 ├── .gitignore
 ├── supabase/
 │   ├── schema.sql              # Tabelas, índices, RLS, Storage
+│   ├── migrations/             # Migrações idempotentes p/ banco existente (001, 002…)
 │   ├── seed.sql                # Vazio por design
 │   └── functions/
 │       └── create-calendar-event/
@@ -176,7 +179,7 @@ Se um dia parar de sincronizar com erro `invalid_grant`, o refresh token foi rev
 | Tabela | Para quê |
 |---|---|
 | `services` | Procedimentos: nome, preço, duração (min), descrição, imagem do procedimento, itens incluídos, ativo |
-| `working_hours` | Horário por dia da semana (0=domingo … 6=sábado): abre, fecha, fechado |
+| `working_hours` | Horário por dia da semana (0=domingo … 6=sábado): abre, fecha, almoço opcional (`lunch_start_time`/`lunch_end_time`, os dois nulos = sem almoço), fechado |
 | `blocked_days` | Dias bloqueados (ex.: feriado, folga) |
 | `bookings` | Agendamentos: cliente, serviço, data, hora, status, `calendar_event_id`, `calendar_synced` |
 | `clients` | Clientes cadastrados: nome, WhatsApp, CPF (único por WhatsApp) |

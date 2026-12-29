@@ -98,13 +98,13 @@
 
       <!-- Detalhe do serviço -->
       <div id="step-detail" class="step" hidden>
-        <button class="link-btn" id="back-to-list" type="button">← Voltar aos procedimentos</button>
+        <button class="link-btn back-btn" id="back-to-list" type="button">← Voltar aos procedimentos</button>
         <div id="service-detail"></div>
       </div>
 
       <!-- Passo 2 -->
       <div id="step-2" class="step" hidden>
-        <button class="link-btn" id="back-to-1">← Voltar aos procedimentos</button>
+        <button class="link-btn back-btn" id="back-to-1" type="button">← Voltar ao procedimento</button>
         <h2 id="selected-service-title">Escolha a data</h2>
         <p class="muted" id="selected-service-meta"></p>
         <div class="calendar-head">
@@ -125,7 +125,7 @@
 
       <!-- Passo 3 -->
       <div id="step-3" class="step" hidden>
-        <button class="link-btn" id="back-to-2">← Voltar à data</button>
+        <button class="link-btn back-btn" id="back-to-2" type="button">← Voltar à data e horário</button>
         <h2>Seus dados</h2>
         <p class="muted"><strong>Quase lá! ✨</strong><br>Só seus dados pra garantir o horário</p>
         <div id="booking-summary" class="summary"></div>
@@ -234,7 +234,7 @@
 
     <section id="tab-hours" class="card admin-tab" hidden>
       <h2>Horários de funcionamento</h2>
-      <p class="muted">Defina abertura e fechamento por dia da semana. Dias bloqueados (feriado, folga) vão abaixo.</p>
+      <p class="muted">Defina abertura, fechamento e o almoço (opcional) por dia da semana. Com almoço, o último atendimento da manhã termina até o início dele e a tarde recomeça no fim do almoço. Dias bloqueados (feriado, folga) vão abaixo.</p>
       <div id="admin-hours-list"></div>
       <h3>Bloquear um dia</h3>
       <div class="row">

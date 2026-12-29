@@ -24,6 +24,8 @@ let selectedDate = null; // Date (meio-dia local)
 let selectedTime = null; // "HH:MM"
 let calCursor = new Date(); calCursor.setDate(1);
 let lastBooking = null;
+let currentView = "list";
+let adminVisible = null;
 
 // ---------- helpers ----------
 const onlyDigits = (s) => (s || "").replace(/\D/g, "");
@@ -39,6 +41,17 @@ const WEEKDAYS_FULL = ["domingo", "segunda", "terça", "quarta", "quinta", "sext
 const MONTHS_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 // "terça, 8 dez · 10:00"
 const fmtWhen = (date, time) => `${WEEKDAYS_FULL[date.getDay()]}, ${date.getDate()} ${MONTHS_SHORT[date.getMonth()]} · ${time}`;
+// Almoço válido: os dois horários existem, início < fim e o intervalo cabe
+// entre abertura e fechamento. Ausente/inválido (inclusive antes da
+// migração que cria as colunas) = sem almoço, comportamento de antes.
+function validLunch(wh) {
+  if (!wh || wh.closed || !wh.open_time || !wh.close_time || !wh.lunch_start_time || !wh.lunch_end_time) return null;
+  const open = timeToMin(wh.open_time), close = timeToMin(wh.close_time);
+  const start = timeToMin(wh.lunch_start_time), end = timeToMin(wh.lunch_end_time);
+  if (![open, close, start, end].every(Number.isFinite)) return null;
+  if (!(open <= start && start < end && end <= close)) return null;
+  return { start, end };
+}
 // Toast escuro no rodapé (validação, um erro por vez, como no referência).
 let toastTimer = null;
 function showToast(msg, ms = 3200) {
@@ -244,7 +257,12 @@ function renderStudio() {
   $("loc-tooltip-address").textContent = settings.address || "";
   $("footer-address").textContent = settings.address || "";
   const hoursTxt = workingHours.length
-    ? workingHours.map((h) => `${WEEKDAYS[h.weekday].slice(0, 3)}: ${h.closed ? "Fechado" : `${String(h.open_time).slice(0, 5)} às ${String(h.close_time).slice(0, 5)}`}`).join(" · ")
+    ? workingHours.map((h) => {
+        if (h.closed) return `${WEEKDAYS[h.weekday].slice(0, 3)}: Fechado`;
+        const lunch = validLunch(h);
+        const lunchTxt = lunch ? ` (almoço ${minToTime(lunch.start)}–${minToTime(lunch.end)})` : "";
+        return `${WEEKDAYS[h.weekday].slice(0, 3)}: ${String(h.open_time).slice(0, 5)} às ${String(h.close_time).slice(0, 5)}${lunchTxt}`;
+      }).join(" · ")
     : "";
   $("footer-hours").textContent = hoursTxt;
 }
@@ -297,7 +315,7 @@ function renderServiceDetail(svc) {
 }
 function showServiceDetail(svc) {
   renderServiceDetail(svc);
-  showView("detail");
+  navigateView("detail");
 }
 
 function renderBenefits() {
@@ -317,7 +335,24 @@ function renderBenefits() {
 // Seções da home: só aparecem na lista de serviços. Nas demais etapas a tela
 // é só stepper + etapa ativa (como no referência) — nada empilhado embaixo.
 let nextSlotAvailable = false;
+const BOOKING_VIEWS = ["list", "detail", "date", "data", "done"];
+function previousBookingView(name) {
+  return { detail: "list", date: "detail", data: "date", done: "list" }[name] || "list";
+}
+function canShowBookingView(name) {
+  if (name === "list") return true;
+  if (name === "detail" || name === "date") return !!selectedService;
+  if (name === "data") return !!(selectedService && selectedDate && selectedTime);
+  if (name === "done") return !!lastBooking;
+  return false;
+}
+// Só desenha a etapa (sem mexer no histórico). Quem navega é navigateView,
+// e o botão físico/gesto do celular chega aqui pelo popstate — assim cada
+// etapa é uma entrada do histórico e voltar anda uma etapa por vez, em vez
+// de sair da página/app.
 function showView(name) {
+  currentView = BOOKING_VIEWS.includes(name) ? name : "list";
+  name = currentView;
   const map = { list: "step-1", detail: "step-detail", date: "step-2", data: "step-3", done: "step-done" };
   ["step-1", "step-detail", "step-2", "step-3", "step-done"].forEach((id) => show($(id), id === map[name]));
   const isList = name === "list";
@@ -340,7 +375,40 @@ function showView(name) {
   const card = $("steps-card");
   if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
-function goStep(n) { showView(n === 1 ? "list" : n === 2 ? "date" : "data"); }
+function goStep(n) { navigateView(n === 1 ? "list" : n === 2 ? "date" : "data"); }
+
+// Avança uma etapa registrando no histórico do navegador/PWA. A URL não
+// muda (sem hash novo): só o estado guarda em que etapa a cliente está.
+function navigateView(name, { replace = false } = {}) {
+  if (!BOOKING_VIEWS.includes(name)) name = "list";
+  if (name === currentView && !replace) { showView(name); return; }
+  const url = window.location.pathname + window.location.search;
+  if (replace) window.history.replaceState({ sdoView: name }, "", url);
+  else window.history.pushState({ sdoView: name }, "", url);
+  showView(name);
+}
+// Botões "← Voltar": usam o próprio histórico, igual ao botão físico do
+// celular. Sem entrada correspondente (ex.: estado perdido), volta uma
+// etapa substituindo a entrada atual — nunca cria loop.
+function goBackStep() {
+  if (currentView === "list") return;
+  const state = window.history.state;
+  if (state && state.sdoView === currentView) { window.history.back(); return; }
+  navigateView(previousBookingView(currentView), { replace: true });
+}
+// Voltar/avançar do navegador ou gesto do celular.
+function handleHistoryNavigation(event) {
+  if (isAdminRoute()) { showAdmin(true); return; }
+  showAdmin(false);
+  let name = event && event.state && BOOKING_VIEWS.includes(event.state.sdoView) ? event.state.sdoView : "list";
+  if (!canShowBookingView(name)) {
+    // Etapa sem os dados dela (ex.: voltar depois de "fazer outro
+    // agendamento"): cai pra lista e corrige a entrada, sem empilhar outra.
+    name = "list";
+    window.history.replaceState({ sdoView: name }, "", window.location.pathname + window.location.search);
+  }
+  showView(name);
+}
 
 function isBlocked(date) {
   const iso = toISODate(date);
@@ -355,10 +423,20 @@ function computeSlots(date, svc) {
   const dur = svc.duration_min || 60;
   const iso = toISODate(date);
   const taken = bookingsCache.filter((b) => b.date === iso).map((b) => [timeToMin(b.start_time), timeToMin(b.end_time)]);
+  // Com almoço, o dia vira dois períodos: manhã [abertura, início do
+  // almoço] e tarde [fim do almoço, fechamento]. O atendimento só aparece
+  // se TERMINAR até o início do almoço (ex.: almoço 11:00–13:00 e
+  // procedimento de 60 min: o último da manhã começa 10:00 e termina
+  // 11:00). A grade de cada período começa no início dele — a tarde
+  // recomeça no fim do almoço mesmo se a duração não alinhar com a abertura.
+  const lunch = validLunch(wh);
+  const periods = lunch ? [[open, lunch.start], [lunch.end, close]] : [[open, close]];
   const slots = [];
-  for (let t = open; t + dur <= close; t += dur) {
-    const overlap = taken.some(([s, e]) => t < e && t + dur > s);
-    if (!overlap) slots.push(minToTime(t));
+  for (const [periodStart, periodEnd] of periods) {
+    for (let t = periodStart; t + dur <= periodEnd; t += dur) {
+      const overlap = taken.some(([s, e]) => t < e && t + dur > s);
+      if (!overlap) slots.push(minToTime(t));
+    }
   }
   return slots;
 }
@@ -522,7 +600,9 @@ async function submitBooking() {
     }
     lastBooking = booking;
 
-    showView("done");
+    // Confirmação substitui a etapa de dados no histórico: voltar daqui
+    // retorna à data, não ao formulário já enviado.
+    navigateView("done", { replace: true });
     $("done-summary").innerHTML = `<strong>${escapeHtml(name)}</strong><br>${escapeHtml(selectedService.name)}<br>${fmtWhen(selectedDate, selectedTime)}<br>Total: <strong>${fmtBRL(selectedService.price_cents)}</strong>`;
     const sigEl = $("done-signal");
     if (signal) { sigEl.textContent = `Sinal via Pix: ${fmtBRL(signal)}${settings.pix_key ? ` — chave Pix: ${settings.pix_key}` : ""}. O restante é pago no dia.`; show(sigEl, true); }
@@ -553,6 +633,8 @@ function isAdminRoute() {
   return window.location.pathname.replace(/\/$/, "").endsWith("/adm") || window.location.hash === "#/adm" || window.location.hash === "#adm";
 }
 function showAdmin(on) {
+  if (adminVisible === on) return; // popstate + hashchange podem disparar juntos
+  adminVisible = on;
   show($("view-booking"), !on);
   show($("view-admin"), on);
   if (on) loadAdmin();
@@ -683,20 +765,75 @@ async function loadAdminHours() {
   (data || []).forEach((h) => {
     const d = document.createElement("div");
     d.className = "admin-item";
-    d.innerHTML = `<div><strong>${WEEKDAYS[h.weekday]}</strong><br>
-      <label>Abertura <input type="time" value="${h.open_time ? String(h.open_time).slice(0, 5) : "09:00"}" data-open="${h.weekday}"></label>
-      <label>Fechamento <input type="time" value="${h.close_time ? String(h.close_time).slice(0, 5) : "18:00"}" data-close="${h.weekday}"></label>
-      <label><input type="checkbox" ${h.closed ? "checked" : ""} data-closed="${h.weekday}"> Fechado</label></div>
+    // Almoço é opcional e por dia da semana: os dois campos vazios = sem
+    // almoço. Antes da migração as colunas não vêm no select e os campos
+    // simplesmente abrem vazios, sem quebrar o painel.
+    d.innerHTML = `<div class="hours-day"><strong>${WEEKDAYS[h.weekday]}</strong>
+      <div class="hours-fields">
+        <label>Abertura <input type="time" value="${h.open_time ? String(h.open_time).slice(0, 5) : "09:00"}" data-open="${h.weekday}"></label>
+        <label>Fechamento <input type="time" value="${h.close_time ? String(h.close_time).slice(0, 5) : "18:00"}" data-close="${h.weekday}"></label>
+        <label>Início do almoço <input type="time" value="${h.lunch_start_time ? String(h.lunch_start_time).slice(0, 5) : ""}" data-lunch-start="${h.weekday}"></label>
+        <label>Fim do almoço <input type="time" value="${h.lunch_end_time ? String(h.lunch_end_time).slice(0, 5) : ""}" data-lunch-end="${h.weekday}"></label>
+        <label class="hours-closed"><input type="checkbox" ${h.closed ? "checked" : ""} data-closed="${h.weekday}"> Fechado</label>
+      </div>
+      <p class="muted small">Almoço opcional: deixe os dois campos vazios para não ter almoço. Com almoço, o último atendimento da manhã termina até o início dele.</p></div>
       <div class="actions"><button data-save-hours="${h.weekday}">Salvar</button></div>`;
     list.appendChild(d);
   });
   list.querySelectorAll("[data-save-hours]").forEach((b) => b.onclick = async () => {
     const wd = Number(b.dataset.saveHours);
+    const dayName = WEEKDAYS[wd];
     const open = list.querySelector(`[data-open="${wd}"]`).value;
     const close = list.querySelector(`[data-close="${wd}"]`).value;
+    const lunchStart = list.querySelector(`[data-lunch-start="${wd}"]`).value;
+    const lunchEnd = list.querySelector(`[data-lunch-end="${wd}"]`).value;
     const closed = list.querySelector(`[data-closed="${wd}"]`).checked;
-    await supabase.from("working_hours").update({ open_time: open, close_time: close, closed }).eq("weekday", wd);
-    await loadAll(); renderStudio();
+    if (!closed && (!open || !close || timeToMin(open) >= timeToMin(close))) {
+      return showToast(`${dayName}: a abertura precisa ser antes do fechamento.`, 5000);
+    }
+    if (!!lunchStart !== !!lunchEnd) {
+      return showToast(`${dayName}: preencha o início E o fim do almoço — ou deixe os dois vazios para não ter almoço.`, 6000);
+    }
+    if (lunchStart && timeToMin(lunchStart) >= timeToMin(lunchEnd)) {
+      return showToast(`${dayName}: o início do almoço precisa ser antes do fim do almoço.`, 5000);
+    }
+    if (lunchStart && !closed && (timeToMin(lunchStart) < timeToMin(open) || timeToMin(lunchEnd) > timeToMin(close))) {
+      return showToast(`${dayName}: o almoço precisa ficar entre a abertura (${open}) e o fechamento (${close}).`, 6000);
+    }
+    const payload = {
+      open_time: open || null,
+      close_time: close || null,
+      lunch_start_time: lunchStart || null,
+      lunch_end_time: lunchEnd || null,
+      closed,
+    };
+    setSaving(b, true);
+    try {
+      let { error } = await supabase.from("working_hours").update(payload).eq("weekday", wd);
+      const missingLunchColumns = error && /lunch_(start|end)_time|schema cache|column/i.test(error.message || "");
+      if (error && missingLunchColumns && !lunchStart) {
+        // Migração do almoço ainda não aplicada e nada de almoço pra salvar:
+        // salva o restante normalmente em vez de travar o painel.
+        const { lunch_start_time, lunch_end_time, ...rest } = payload;
+        ({ error } = await supabase.from("working_hours").update(rest).eq("weekday", wd));
+      }
+      if (error) {
+        if (missingLunchColumns && lunchStart) {
+          showToast("Ainda não dá pra salvar o almoço: falta aplicar a migração do banco (002_working_hours_lunch.sql). Os outros horários não foram alterados.", 7000);
+        } else {
+          showToast(`Não consegui salvar os horários de ${dayName}: ${error.message || error}. Tente de novo.`, 6000);
+        }
+        return;
+      }
+      await loadAdminHours();
+      await loadAll();
+      renderStudio();
+      showToast(lunchStart ? `Horários de ${dayName} salvos, com almoço das ${lunchStart} às ${lunchEnd}.` : `Horários de ${dayName} salvos.`);
+    } catch (err) {
+      showToast(`Não consegui salvar os horários de ${dayName}: ${(err && err.message) || err}. Tente de novo.`, 6000);
+    } finally {
+      setSaving(b, false);
+    }
   });
   const { data: blocked } = await supabase.from("blocked_days").select("*").order("date");
   const bl = $("admin-blocked-list");
@@ -757,9 +894,9 @@ function renderCalendarAdmin() {
 function bindEvents() {
   $("cal-prev").onclick = () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); renderCalendar(); };
   $("cal-next").onclick = () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); renderCalendar(); };
-  $("back-to-1").onclick = () => goStep(1);
-  $("back-to-2").onclick = () => goStep(2);
-  $("back-to-list").onclick = () => goStep(1);
+  $("back-to-1").onclick = goBackStep;
+  $("back-to-2").onclick = goBackStep;
+  $("back-to-list").onclick = goBackStep;
   $("services-all").onclick = () => { servicesExpanded = !servicesExpanded; renderServices(); };
   $("loc-badge").onclick = () => { show($("loc-tooltip"), $("loc-tooltip").hidden); };
   $("stars-btn").onclick = () => { show($("stars-tooltip"), $("stars-tooltip").hidden); };
@@ -787,14 +924,21 @@ function bindEvents() {
     catch (e) { $("done-pix-code").focus?.(); }
     setTimeout(() => { $("done-pix-copy").textContent = "Copiar código Pix"; }, 2500);
   };
-  $("new-booking").onclick = () => { selectedService = null; selectedDate = null; selectedTime = null; $("f-name").value = ""; $("f-whats").value = ""; $("f-cpf").value = ""; renderServices(); goStep(1); };
+  $("new-booking").onclick = () => { selectedService = null; selectedDate = null; selectedTime = null; lastBooking = null; $("f-name").value = ""; $("f-whats").value = ""; $("f-cpf").value = ""; renderServices(); navigateView("list", { replace: true }); };
   $("f-cpf").addEventListener("input", (e) => {
     const d = onlyDigits(e.target.value).slice(0, 11);
     e.target.value = d.replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2");
   });
 
   // ADM
-  $("admin-exit").onclick = () => { history.pushState({}, "", "/"); showAdmin(false); };
+  $("admin-exit").onclick = () => {
+    // Sai do ADM mantendo o caminho atual (no GitHub Pages o site vive num
+    // subpath — ir para "/" tiraria a cliente do site) e registrando a
+    // etapa da cliente, pra o voltar do celular retornar ao painel.
+    window.history.pushState({ sdoView: currentView }, "", window.location.pathname + window.location.search);
+    showAdmin(false);
+    showView(currentView);
+  };
   document.querySelectorAll("#admin-tabs button").forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
   $("admin-bookings-refresh").onclick = loadAdminBookings;
   $("admin-bookings-date").onchange = loadAdminBookings;
@@ -1010,7 +1154,8 @@ function bindEvents() {
     settings.calendar_connected = false; settings.calendar_account_email = "";
     renderCalendarAdmin();
   };
-  window.addEventListener("popstate", () => showAdmin(isAdminRoute()));
+  window.addEventListener("popstate", handleHistoryNavigation);
+  window.addEventListener("hashchange", () => handleHistoryNavigation({ state: window.history.state }));
 }
 
 // ---------- boot ----------
@@ -1025,6 +1170,12 @@ async function boot() {
   renderServices();
   renderBenefits();
   showAdmin(isAdminRoute());
-  if (!isAdminRoute()) goStep(1);
+  if (!isAdminRoute()) {
+    // Semeia a entrada inicial do histórico como a lista de procedimentos:
+    // a partir daqui, cada etapa empilha uma entrada e o voltar do celular
+    // anda uma etapa por vez. No ADM a URL/estado ficam intactos.
+    window.history.replaceState({ sdoView: "list" }, "", window.location.pathname + window.location.search);
+    showView("list");
+  }
 }
 boot();

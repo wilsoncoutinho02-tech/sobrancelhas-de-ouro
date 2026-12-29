@@ -58,12 +58,61 @@ create table if not exists public.working_hours (
   weekday int not null check (weekday >= 0 and weekday <= 6),
   open_time time,
   close_time time,
+  -- Almoço opcional por dia da semana: os dois nulos = sem almoço.
+  -- Com almoço, o último atendimento da manhã termina até lunch_start_time
+  -- e a tarde recomeça em lunch_end_time (lógica no app.js).
+  lunch_start_time time,
+  lunch_end_time time,
   closed boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint working_hours_weekday_unique unique (weekday)
+  constraint working_hours_weekday_unique unique (weekday),
+  constraint working_hours_lunch_coherent check (
+    (lunch_start_time is null and lunch_end_time is null)
+    or (
+      lunch_start_time is not null
+      and lunch_end_time is not null
+      and lunch_start_time < lunch_end_time
+      and (
+        closed
+        or open_time is null
+        or close_time is null
+        or (open_time <= lunch_start_time and lunch_end_time <= close_time)
+      )
+    )
+  )
 );
 create index if not exists working_hours_weekday_idx on public.working_hours (weekday);
+
+-- Para bancos criados antes do almoço (rodar o schema de novo não recria a
+-- tabela): garante as colunas e a constraint. Equivale à migração
+-- supabase/migrations/002_working_hours_lunch.sql — idempotente.
+alter table public.working_hours add column if not exists lunch_start_time time;
+alter table public.working_hours add column if not exists lunch_end_time time;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'working_hours_lunch_coherent'
+      and conrelid = 'public.working_hours'::regclass
+  ) then
+    alter table public.working_hours
+      add constraint working_hours_lunch_coherent check (
+        (lunch_start_time is null and lunch_end_time is null)
+        or (
+          lunch_start_time is not null
+          and lunch_end_time is not null
+          and lunch_start_time < lunch_end_time
+          and (
+            closed
+            or open_time is null
+            or close_time is null
+            or (open_time <= lunch_start_time and lunch_end_time <= close_time)
+          )
+        )
+      );
+  end if;
+end $$;
 
 -- Horários padrão VAZIOS (fechado) — o ADM preenche. Não inventar horários.
 -- Inserimos apenas as linhas, todas fechadas, para o painel ter o que editar.
