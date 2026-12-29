@@ -1,12 +1,14 @@
 // Sobrancelhas de Ouro — service worker do PWA
 // Estratégia: network-first p/ HTML/JS/CSS (nunca trava versão velha),
 // cache-first só p/ ícones/logo. Supabase e qualquer outra origem: sempre rede.
-const CACHE = "sdo-pwa-v1";
+// Assets versionados (?v=...) têm de bater com o index.html; a cada publicação
+// que mexer em app.js/styles.css, suba a versão aqui, no index e no CACHE.
+const CACHE = "sdo-pwa-v2";
 const SHELL = [
   "./",
   "index.html",
-  "styles.css",
-  "app.js",
+  "styles.css?v=20261229-almoco",
+  "app.js?v=20261229-almoco",
   "config.js",
   "manifest.webmanifest",
   "assets/logo-s.jpg",
@@ -19,7 +21,9 @@ const SHELL = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      // "reload": precache sempre da rede, sem reaproveitar o HTTP cache
+      // (GitHub Pages serve max-age=600 e prenderia a versão anterior).
+      .then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: "reload" }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -51,9 +55,10 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
-  // HTML/JS/CSS/manifest: network-first, cache só como fallback offline.
+  // HTML/JS/CSS/manifest: network-first revalidando ("no-cache" ignora o
+  // max-age do GitHub Pages), cache só como fallback offline.
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: "no-cache" })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();
