@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="S. de Ouro">
-<link rel="stylesheet" href="styles.css?v=20261229-almoco">
+<link rel="stylesheet" href="styles.css?v=20261230-procedimentos">
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
@@ -85,7 +85,6 @@
       <div id="step-1" class="step">
         <div class="services-head">
           <h2>Agende agora ↓</h2>
-          <button class="link-btn" id="services-all" type="button" hidden>ver todos</button>
         </div>
         <p class="muted">Escolha o procedimento para ver os horários livres.</p>
         <div id="services-list" class="services"></div>
@@ -93,7 +92,7 @@
           Nenhum procedimento cadastrado ainda.<br>
           O estúdio está configurando a agenda — volte em breve.
         </div>
-        <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>
+        <button class="btn-services-all" id="services-all" type="button" aria-expanded="false" hidden>✦ Ver todos os procedimentos</button>
       </div>
 
       <!-- Detalhe do serviço -->
@@ -120,7 +119,6 @@
         <p id="slots-empty" class="empty" hidden>100% horários preenchidos para este dia.</p>
         <p id="slots-closed" class="empty" hidden>Estúdio fechado neste dia.</p>
         <button id="to-step-3" class="btn-dark">Continuar</button>
-        <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>
       </div>
 
       <!-- Passo 3 -->
@@ -141,7 +139,6 @@
           <small>Usado só para emitir a cobrança do sinal.</small>
         </label>
         <button id="confirm-booking" class="btn-dark">Confirmar agendamento</button>
-        <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>
       </div>
 
       <!-- Confirmação -->
@@ -302,7 +299,7 @@
   </main>
 </div>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="app.js?v=20261230-googlebusy"></script>
+<script type="module" src="app.js?v=20261230-procedimentos"></script>
 <script>
 // Splash do PWA: só na abertura (não no ADM, não a cada navegação interna).
 // Some sozinha mesmo se algo falhar; o app.js roda por baixo sem atraso.
@@ -323,7 +320,7 @@
 // Service worker do PWA (caminho relativo: funciona no subpath do GitHub Pages).
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("sw.js?v=20261230-googlebusy").catch(function () {});
+    navigator.serviceWorker.register("sw.js?v=20261230-procedimentos").catch(function () {});
   });
 }
 </script>

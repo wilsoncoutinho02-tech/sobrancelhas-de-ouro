@@ -3,12 +3,12 @@
 // cache-first só p/ ícones/logo. Supabase e qualquer outra origem: sempre rede.
 // Assets versionados (?v=...) têm de bater com o index.html; a cada publicação
 // que mexer em app.js/styles.css, suba a versão aqui, no index e no CACHE.
-const CACHE = "sdo-pwa-v3";
+const CACHE = "sdo-pwa-v4";
 const SHELL = [
   "./",
   "index.html",
-  "styles.css?v=20261229-almoco",
-  "app.js?v=20261230-googlebusy",
+  "styles.css?v=20261230-procedimentos",
+  "app.js?v=20261230-procedimentos",
   "config.js",
   "manifest.webmanifest",
   "assets/logo-s.jpg",

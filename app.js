@@ -254,13 +254,6 @@ function renderStudio() {
   else { hero.hidden = true; fb.hidden = false; }
   const whats = onlyDigits(settings.whatsapp || "");
   const msg = `Olá! Gostaria de falar com o ${settings.studio_name || "estúdio"}.`;
-  // Sem WhatsApp cadastrado, o link some em vez de ficar morto apontando para "#".
-  document.querySelectorAll(".talk-studio").forEach((a) => {
-    const p = a.closest("p");
-    if (whats) { a.href = waLink(whats, msg); if (p) p.style.display = ""; }
-    else if (p) p.style.display = "none";
-    else a.style.display = "none";
-  });
   // Avatar da Bee: aparece sempre. Com WhatsApp cadastrado, abre a conversa;
   // sem WhatsApp, o clique avisa em vez de navegar (nunca aponta para "#").
   const fl = $("float-whats");
@@ -300,7 +293,8 @@ function renderServices() {
   });
   const allBtn = $("services-all");
   show(allBtn, services.length > 3);
-  allBtn.textContent = servicesExpanded ? "ver menos" : "ver todos";
+  allBtn.textContent = servicesExpanded ? "✦ Ver menos procedimentos" : `✦ Ver todos os procedimentos (${services.length})`;
+  allBtn.setAttribute("aria-expanded", servicesExpanded ? "true" : "false");
 }
 
 // Tela de detalhe do serviço (etapa intermediária entre a lista e o calendário).
@@ -319,14 +313,7 @@ function renderServiceDetail(svc) {
     ${svc.included_items && svc.included_items.length ? `<h3>O que está incluso no valor:</h3><ul class="included">${svc.included_items.map((i) => `<li>✓ ${escapeHtml(i)}</li>`).join("")}</ul>` : ""}
     <div class="detail-price-row"><span class="detail-price">${fmtBRL(svc.price_cents)}</span><span class="muted">${svc.duration_min} min</span></div>
     ${signal ? `<p class="signal">Sinal de ${fmtBRL(signal)} via Pix para garantir seu horário.</p>` : ""}
-    <button class="btn-dark" id="detail-agendar" type="button">Agendar</button>
-    <p class="muted center"><a class="talk-studio" href="#" target="_blank" rel="noopener">Falar com o estúdio no WhatsApp</a></p>`;
-  const whats = onlyDigits(settings.whatsapp || "");
-  const talk = el.querySelector(".talk-studio");
-  if (talk) {
-    if (whats) talk.href = waLink(whats, `Olá! Gostaria de falar sobre ${svc.name}.`);
-    else { const p = talk.closest("p"); if (p) p.style.display = "none"; }
-  }
+    <button class="btn-dark" id="detail-agendar" type="button">Agendar</button>`;
   $("detail-agendar").onclick = () => { selectedDate = null; selectedTime = null; goStep(2); renderCalendar(true); };
 }
 function showServiceDetail(svc) {
@@ -922,7 +909,11 @@ function bindEvents() {
   $("back-to-1").onclick = goBackStep;
   $("back-to-2").onclick = goBackStep;
   $("back-to-list").onclick = goBackStep;
-  $("services-all").onclick = () => { servicesExpanded = !servicesExpanded; renderServices(); };
+  $("services-all").onclick = () => {
+    servicesExpanded = !servicesExpanded;
+    renderServices();
+    if (!servicesExpanded) $("steps-card").scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   $("loc-badge").onclick = () => { show($("loc-tooltip"), $("loc-tooltip").hidden); };
   $("stars-btn").onclick = () => { show($("stars-tooltip"), $("stars-tooltip").hidden); };
   $("nextslot-btn").onclick = () => {
