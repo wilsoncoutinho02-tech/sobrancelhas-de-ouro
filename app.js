@@ -18,6 +18,8 @@ let workingHours = [];
 let blockedDays = [];
 let benefits = [];
 let bookingsCache = [];
+let googleBusyCache = []; // intervalos ocupados Google Agenda (sem detalhes)
+let googleBusyKey = ""; let googleBusyAt = 0;
 
 let selectedService = null;
 let selectedDate = null; // Date (meio-dia local)
@@ -174,6 +176,19 @@ async function loadBookingsForMonth(year, month) {
   return bookingsCache;
 }
 
+async function loadGoogleBusy(startIso, endIso, force=false) {
+  if (!supabase || !settings.calendar_connected) return googleBusyCache;
+  const key = startIso + "|" + endIso;
+  if (!force && key === googleBusyKey && Date.now() - googleBusyAt < 60000) return googleBusyCache;
+  try {
+    const { data, error } = await supabase.functions.invoke("calendar-busy", { body: { start: startIso, end: endIso } });
+    if (!error && data && data.ok && Array.isArray(data.busy)) { googleBusyCache = data.busy; googleBusyKey = key; googleBusyAt = Date.now(); }
+    // Falha do Google: mantém cache anterior / segue só com banco (fail-open).
+  } catch (e) { /* fail-open */ }
+  return googleBusyCache;
+}
+function monthRangeIso(year, month) { return [`${year}-${String(month+1).padStart(2,"0")}-01`, toISODate(new Date(year, month+1, 0))]; }
+
 // Carrega `count` meses seguidos no bookingsCache (para o próximo horário e o avanço automático).
 async function loadBookingsForMonths(year, month, count) {
   if (!supabase) return [];
@@ -205,6 +220,7 @@ function nextSlotForService(svc, fromDate, maxDays = 45) {
 async function findNextAvailableDay(fromDate) {
   if (!selectedService) return null;
   await loadBookingsForMonths(fromDate.getFullYear(), fromDate.getMonth(), 3);
+  const [gs] = monthRangeIso(fromDate.getFullYear(), fromDate.getMonth()); const [, ge] = monthRangeIso(fromDate.getFullYear(), fromDate.getMonth() + 2); await loadGoogleBusy(gs, ge);
   return nextSlotForService(selectedService, fromDate);
 }
 
@@ -422,7 +438,8 @@ function computeSlots(date, svc) {
   const open = timeToMin(wh.open_time), close = timeToMin(wh.close_time);
   const dur = svc.duration_min || 60;
   const iso = toISODate(date);
-  const taken = bookingsCache.filter((b) => b.date === iso).map((b) => [timeToMin(b.start_time), timeToMin(b.end_time)]);
+  const taken = bookingsCache.filter((b) => b.date === iso).map((b) => [timeToMin(b.start_time), timeToMin(b.end_time)])
+    .concat(googleBusyCache.filter((g) => g.date === iso).map((g) => [g.start_min, g.end_min]));
   // Com almoço, o dia vira dois períodos: manhã [abertura, início do
   // almoço] e tarde [fim do almoço, fechamento]. O atendimento só aparece
   // se TERMINAR até o início do almoço (ex.: almoço 11:00–13:00 e
@@ -485,7 +502,7 @@ async function renderCalendar(autoAdvance = false) {
   $("selected-service-title").textContent = selectedService ? selectedService.name : "Escolha a data";
   $("selected-service-meta").textContent = selectedService ? `${fmtBRL(selectedService.price_cents)} · ${selectedService.duration_min} min` : "";
   buildCalendarGrid();
-  try { await loadBookingsForMonth(calCursor.getFullYear(), calCursor.getMonth()); } catch (e) { /* mantém a grade com o cache */ }
+  try { await loadBookingsForMonth(calCursor.getFullYear(), calCursor.getMonth()); const [gs, ge] = monthRangeIso(calCursor.getFullYear(), calCursor.getMonth()); await loadGoogleBusy(gs, ge); } catch (e) { /* mantém a grade com o cache */ }
   if (myToken !== calRenderToken) return; // uma renderização mais recente assumiu
   buildCalendarGrid();
   const year = calCursor.getFullYear(), month = calCursor.getMonth();
@@ -518,7 +535,7 @@ async function renderSlots() {
   // Dia fechado/bloqueado: mensagem própria, nunca "100% horários preenchidos".
   if (isDayClosed(selectedDate) || isBlocked(selectedDate)) { show($("slots-closed"), true); return; }
   show($("slots-loading"), true);
-  try { await loadBookingsForMonth(selectedDate.getFullYear(), selectedDate.getMonth()); } catch (e) { /* usa o cache */ }
+  try { await loadBookingsForMonth(selectedDate.getFullYear(), selectedDate.getMonth()); const [gs, ge] = monthRangeIso(selectedDate.getFullYear(), selectedDate.getMonth()); await loadGoogleBusy(gs, ge); } catch (e) { /* usa o cache */ }
   if (myToken !== slotsRenderToken) return; // uma renderização mais recente assumiu
   show($("slots-loading"), false);
   // Sem duplicatas, mesmo se duas renderizações concorrerem.
@@ -570,6 +587,14 @@ async function submitBooking() {
   const btn = $("confirm-booking");
   btn.disabled = true; btn.textContent = "Confirmando…";
   try {
+    // Rechecagem anti-corrida: banco + Google Agenda frescos antes de gravar.
+    await loadBookingsForMonth(selectedDate.getFullYear(), selectedDate.getMonth());
+    const [gs, ge] = monthRangeIso(selectedDate.getFullYear(), selectedDate.getMonth());
+    await loadGoogleBusy(gs, ge, true);
+    if (!computeSlots(selectedDate, selectedService).includes(selectedTime)) {
+      btn.disabled = false; btn.textContent = "Confirmar agendamento";
+      return fail("Esse horário acabou de ser ocupado. Escolha outro horário, por favor.");
+    }
     // Cliente (upsert por WhatsApp)
     let clientId = null;
     const { data: existing } = await supabase.from("clients").select("id").eq("whatsapp", whats).maybeSingle();

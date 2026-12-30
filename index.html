@@ -302,7 +302,7 @@
   </main>
 </div>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="app.js?v=20261229-almoco"></script>
+<script type="module" src="app.js?v=20261230-googlebusy"></script>
 <script>
 // Splash do PWA: só na abertura (não no ADM, não a cada navegação interna).
 // Some sozinha mesmo se algo falhar; o app.js roda por baixo sem atraso.
@@ -323,7 +323,7 @@
 // Service worker do PWA (caminho relativo: funciona no subpath do GitHub Pages).
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("sw.js?v=20261229-almoco").catch(function () {});
+    navigator.serviceWorker.register("sw.js?v=20261230-googlebusy").catch(function () {});
   });
 }
 </script>
