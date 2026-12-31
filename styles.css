@@ -186,3 +186,13 @@ label small{display:block;font-weight:400;color:var(--muted);font-size:12px;marg
 .btn-services-all{display:block;width:100%;margin-top:14px;padding:14px 16px;border:1px solid var(--gold);border-radius:999px;background:linear-gradient(135deg,#f3d97a,#c9a227 55%,#a8840f);color:#fff;font-size:15px;font-weight:800;letter-spacing:.01em;cursor:pointer;box-shadow:0 6px 16px rgba(160,130,20,.35);text-shadow:0 1px 2px rgba(90,65,0,.35)}
 .btn-services-all:active{transform:scale(.99);box-shadow:0 3px 10px rgba(160,130,20,.35)}
 .btn-services-all[hidden]{display:none}
+
+/* Minúsculas estrelas douradas de fundo (efeito barbearia, padrão do estúdio) */
+#gold-stars{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+#gold-stars i{position:absolute;border-radius:50%;background:#ffe9a8;box-shadow:0 0 6px 1px rgba(255,217,77,.85),0 0 2px rgba(168,132,15,.9);opacity:.25;animation:gold-star-twinkle var(--d,3.6s) ease-in-out var(--delay,0s) infinite alternate, gold-star-drift var(--drift,26s) ease-in-out var(--delay,0s) infinite alternate;will-change:opacity,transform}
+#app{position:relative;z-index:1}
+@keyframes gold-star-twinkle{0%{opacity:.08}45%{opacity:.95}100%{opacity:.18}}
+@keyframes gold-star-drift{from{transform:translate3d(0,0,0)}to{transform:translate3d(var(--dx,10px),var(--dy,-16px),0)}}
+@media (prefers-reduced-motion: reduce){
+  #gold-stars i{animation:none;opacity:.45}
+}
