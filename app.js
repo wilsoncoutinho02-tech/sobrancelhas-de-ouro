@@ -360,6 +360,7 @@ function showView(name) {
   ["step-1", "step-detail", "step-2", "step-3", "step-done"].forEach((id) => show($(id), id === map[name]));
   const isList = name === "list";
   show($("welcome-section"), isList);
+  show($("gold-stars"), isList && !adminVisible); // estrelinhas só na primeira página
   show($("stars-row"), isList);
   show($("booking-footer"), isList);
   show($("benefits-card"), isList && benefits.length > 0);
@@ -649,6 +650,7 @@ function showAdmin(on) {
   adminVisible = on;
   show($("view-booking"), !on);
   show($("view-admin"), on);
+  show($("gold-stars"), !on && currentView === "list");
   if (on) loadAdmin();
 }
 function switchTab(name) {
