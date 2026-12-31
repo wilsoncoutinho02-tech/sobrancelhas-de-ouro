@@ -21,7 +21,7 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="S. de Ouro">
-<link rel="stylesheet" href="styles.css?v=20261231-topo">
+<link rel="stylesheet" href="styles.css?v=20261231-frase">
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
@@ -57,7 +57,7 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
         <div id="hero-fallback" class="hero-fallback">✦</div>
       </div>
       <p class="welcome-label">BEM-VINDA</p>
-      <h1 class="welcome-headline">o estúdio número 1 em design de sobrancelhas</h1>
+      <h1 class="welcome-headline" id="welcome-headline">O estúdio número 1 em design de sobrancelhas</h1>
       <p id="studio-tagline" class="tagline">O ouro está nos detalhes</p>
     </section>
 
@@ -272,6 +272,7 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
       <h2>Estúdio</h2>
       <form id="studio-form" class="form-grid">
         <label>Nome do estúdio <input id="st-name"></label>
+        <label class="full">Frase principal da página inicial <input id="st-headline" maxlength="120" placeholder="O estúdio número 1 em design de sobrancelhas"></label>
         <label>Frase de destaque <input id="st-tagline"></label>
         <label>WhatsApp (só números, com DDD e país) <input id="st-whats" placeholder="5531999999999"></label>
         <label>Endereço <input id="st-address"></label>
@@ -308,7 +309,7 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
   </main>
 </div>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="app.js?v=20261231-topo"></script>
+<script type="module" src="app.js?v=20261231-frase"></script>
 <script>
 // Splash do PWA: só na abertura (não no ADM, não a cada navegação interna).
 // Some sozinha mesmo se algo falhar; o app.js roda por baixo sem atraso.
@@ -329,7 +330,7 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
 // Service worker do PWA (caminho relativo: funciona no subpath do GitHub Pages).
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("sw.js?v=20261231-topo").catch(function () {});
+    navigator.serviceWorker.register("sw.js?v=20261231-frase").catch(function () {});
   });
 }
 </script>

@@ -14,6 +14,7 @@ create extension if not exists "pgcrypto";
 create table if not exists public.settings (
   id int primary key default 1,
   studio_name text not null default 'Sobrancelhas de Ouro',
+  welcome_headline text not null default 'O estúdio número 1 em design de sobrancelhas',
   tagline text default '',
   whatsapp text default '',          -- só números, ex.: 5531999999999
   address text default '',
@@ -31,6 +32,14 @@ create table if not exists public.settings (
 insert into public.settings (id, studio_name, tagline)
 values (1, 'Sobrancelhas de Ouro', 'Realce o seu olhar')
 on conflict (id) do nothing;
+
+-- Para bancos criados antes da frase principal editável no ADM.
+alter table public.settings
+  add column if not exists welcome_headline text
+  not null default 'O estúdio número 1 em design de sobrancelhas';
+update public.settings
+set welcome_headline = 'O estúdio número 1 em design de sobrancelhas'
+where id = 1 and (welcome_headline is null or btrim(welcome_headline) = '');
 
 -- ---------------------------------------------------------------------------
 -- SERVICES — procedimentos

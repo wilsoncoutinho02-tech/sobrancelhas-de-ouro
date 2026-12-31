@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const WEEKDAYS = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 const STATUS_LABEL = { pending: "Pendente", confirmed: "Confirmado", cancelled: "Cancelado", completed: "Concluído" };
 
-let settings = { studio_name: "Sobrancelhas de Ouro", tagline: "O ouro está nos detalhes", whatsapp: "", address: "", instagram: "", pix_key: "", signal_percent: 0, hero_image_url: null, calendar_connected: false, calendar_account_email: "" };
+let settings = { studio_name: "Sobrancelhas de Ouro", welcome_headline: "O estúdio número 1 em design de sobrancelhas", tagline: "O ouro está nos detalhes", whatsapp: "", address: "", instagram: "", pix_key: "", signal_percent: 0, hero_image_url: null, calendar_connected: false, calendar_account_email: "" };
 let services = [];
 let workingHours = [];
 let blockedDays = [];
@@ -248,6 +248,7 @@ async function renderNextSlot() {
 // ---------- página da cliente ----------
 function renderStudio() {
   $("studio-name").textContent = settings.studio_name || "Sobrancelhas de Ouro";
+  $("welcome-headline").textContent = settings.welcome_headline || "O estúdio número 1 em design de sobrancelhas";
   $("studio-tagline").textContent = settings.tagline || "";
   const hero = $("hero-image"), fb = $("hero-fallback");
   if (settings.hero_image_url) { hero.src = settings.hero_image_url; hero.hidden = false; fb.hidden = true; }
@@ -898,6 +899,7 @@ async function loadAdminBenefits() {
 
 function fillStudioForm() {
   $("st-name").value = settings.studio_name || "";
+  $("st-headline").value = settings.welcome_headline || "O estúdio número 1 em design de sobrancelhas";
   $("st-tagline").value = settings.tagline || "";
   $("st-whats").value = settings.whatsapp || "";
   $("st-address").value = settings.address || "";
@@ -1083,6 +1085,7 @@ function bindEvents() {
       }
       const payload = {
         studio_name: $("st-name").value.trim() || "Sobrancelhas de Ouro",
+        welcome_headline: $("st-headline").value.trim() || "O estúdio número 1 em design de sobrancelhas",
         tagline: $("st-tagline").value.trim(),
         whatsapp: onlyDigits($("st-whats").value),
         address: $("st-address").value.trim(),
@@ -1091,7 +1094,13 @@ function bindEvents() {
         signal_percent: Number($("st-signal").value || 0),
         hero_image_url: heroUrl,
       };
-      const { error } = await supabase.from("settings").update(payload).eq("id", 1);
+      let { error } = await supabase.from("settings").update(payload).eq("id", 1);
+      if (error && /welcome_headline|schema cache|column/i.test(error.message || "")) {
+        // Migração 004 ainda não aplicada: salva o restante sem quebrar o ADM.
+        const { welcome_headline, ...rest } = payload;
+        ({ error } = await supabase.from("settings").update(rest).eq("id", 1));
+        if (!error) showToast("Dados salvos, mas a frase principal aguarda a atualização do banco.", 6000);
+      }
       if (error) throw error;
       settings = { ...settings, ...payload };
       renderStudio(); show($("studio-saved"), true);
