@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+// A página da cliente sempre abre no topo; sem isso o navegador/PWA pode
+// restaurar a rolagem anterior e abrir já na parte de agendamento.
+if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  window.scrollTo(0, 0);
+}
+</script>
 <title>Sobrancelhas de Ouro — Agendamento</title>
 <meta name="description" content="Agende seu horário no estúdio Sobrancelhas de Ouro. Design de sobrancelhas com atendimento personalizado.">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,7 +21,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="S. de Ouro">
-<link rel="stylesheet" href="styles.css?v=20261231-bee">
+<link rel="stylesheet" href="styles.css?v=20261231-topo">
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
@@ -300,7 +308,7 @@
   </main>
 </div>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="app.js?v=20261231-bee"></script>
+<script type="module" src="app.js?v=20261231-topo"></script>
 <script>
 // Splash do PWA: só na abertura (não no ADM, não a cada navegação interna).
 // Some sozinha mesmo se algo falhar; o app.js roda por baixo sem atraso.
@@ -321,7 +329,7 @@
 // Service worker do PWA (caminho relativo: funciona no subpath do GitHub Pages).
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("sw.js?v=20261231-bee").catch(function () {});
+    navigator.serviceWorker.register("sw.js?v=20261231-topo").catch(function () {});
   });
 }
 </script>

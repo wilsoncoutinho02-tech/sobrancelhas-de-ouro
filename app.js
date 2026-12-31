@@ -375,9 +375,17 @@ function showView(name) {
     const dot = li.querySelector(".step-dot");
     if (dot) dot.textContent = s < stepNum ? "✓" : String(s);
   });
-  // Rola até o topo do cartão das etapas — nunca para o topo da página.
-  const card = $("steps-card");
-  if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (isList) {
+    // Home sempre abre/volta no topo da página (boas-vindas), nunca já
+    // rolada até o cartão de agendamento. O segundo frame vence uma
+    // eventual restauração de rolagem do navegador/PWA.
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
+  } else {
+    // Nas etapas internas, rola até o topo do cartão das etapas.
+    const card = $("steps-card");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 function goStep(n) { navigateView(n === 1 ? "list" : n === 2 ? "date" : "data"); }
 
