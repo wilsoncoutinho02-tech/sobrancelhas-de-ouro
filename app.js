@@ -36,7 +36,7 @@ const fmtDateBR = (d) => d.toLocaleDateString("pt-BR", { weekday: "long", day: "
 const toISODate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const timeToMin = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + m; };
 const minToTime = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-const waLink = (number, text) => `https://wa.me/${onlyDigits(number)}?text=${encodeURIComponent(text)}`;
+const waLink = (number, text) => { const d = onlyDigits(number); const full = d.length === 10 || d.length === 11 ? "55" + d : d; return `https://wa.me/${full}?text=${encodeURIComponent(text)}`; };
 const fmtBookingDate = (iso) => { const d = new Date(`${iso}T12:00:00`); return isNaN(d) ? String(iso) : fmtDateBR(d); };
 const WEEKDAYS_SHORT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const WEEKDAYS_FULL = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -127,7 +127,7 @@ function renderPixQr(payload) {
   const img = $("done-pix-qr");
   try {
     if (window.qrcode) {
-      const qr = qrcode(0, "M");
+      const qr = window.qrcode(0, "M");
       qr.addData(payload);
       qr.make();
       img.src = qr.createDataURL(6, 0);
@@ -159,6 +159,8 @@ async function loadAll() {
     supabase.from("blocked_days").select("id,date").order("date"),
     supabase.from("benefits").select("*").eq("active", true).order("sort_order").order("title"),
   ]);
+  const loadError = [s, svc, wh, bd, ben].find((r) => r.error);
+  if (loadError) showToast("Falha ao carregar dados do estúdio. Confira a conexão e recarregue.", 6000);
   if (s.data) settings = { ...settings, ...s.data };
   if (svc.data) services = svc.data;
   if (wh.data) workingHours = wh.data;
@@ -234,6 +236,7 @@ async function renderNextSlot() {
   btn.disabled = true;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   await loadBookingsForMonths(today.getFullYear(), today.getMonth(), 3);
+  const [ngs] = monthRangeIso(today.getFullYear(), today.getMonth()); const [, nge] = monthRangeIso(today.getFullYear(), today.getMonth() + 2); await loadGoogleBusy(ngs, nge);
   let found = null;
   for (const svc of services) {
     const cand = nextSlotForService(svc, today);
@@ -450,8 +453,11 @@ function computeSlots(date, svc) {
   const lunch = validLunch(wh);
   const periods = lunch ? [[open, lunch.start], [lunch.end, close]] : [[open, close]];
   const slots = [];
+  const now = new Date();
+  const minStart = toISODate(date) === toISODate(now) ? now.getHours() * 60 + now.getMinutes() + 1 : 0;
   for (const [periodStart, periodEnd] of periods) {
     for (let t = periodStart; t + dur <= periodEnd; t += dur) {
+      if (t < minStart) continue;
       const overlap = taken.some(([s, e]) => t < e && t + dur > s);
       if (!overlap) slots.push(minToTime(t));
     }
@@ -749,7 +755,8 @@ async function loadAdminBookings() {
   });
   list.querySelectorAll(".booking-status").forEach((sel) => {
     sel.onchange = async () => {
-      await supabase.from("bookings").update({ status: sel.value }).eq("id", sel.dataset.id);
+      const { error: statusError } = await supabase.from("bookings").update({ status: sel.value }).eq("id", sel.dataset.id);
+      if (statusError) { showToast("Não consegui mudar o status: " + statusError.message); loadAdminBookings(); return; }
       // Ao confirmar, abre direto o WhatsApp da cliente com a mensagem de confirmação pronta.
       if (sel.value === "confirmed") {
         const b = (data || []).find((x) => String(x.id) === String(sel.dataset.id));
@@ -787,7 +794,8 @@ async function loadAdminServices() {
   });
   list.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
     if (!confirm("Excluir este procedimento?")) return;
-    await supabase.from("services").delete().eq("id", b.dataset.del);
+    const { error } = await supabase.from("services").delete().eq("id", b.dataset.del);
+    if (error) return showToast("Não consegui excluir (pode ter agendamento ligado): " + error.message, 6000);
     loadAdminServices(); await loadAll(); renderServices();
   });
 }
@@ -879,7 +887,8 @@ async function loadAdminHours() {
     bl.appendChild(d);
   });
   bl.querySelectorAll("[data-unblock]").forEach((b) => b.onclick = async () => {
-    await supabase.from("blocked_days").delete().eq("id", b.dataset.unblock);
+    const { error } = await supabase.from("blocked_days").delete().eq("id", b.dataset.unblock);
+    if (error) return showToast("Não consegui remover o bloqueio: " + error.message);
     loadAdminHours(); await loadAll();
   });
 }
@@ -903,7 +912,8 @@ async function loadAdminBenefits() {
   });
   list.querySelectorAll("[data-ben-del]").forEach((b) => b.onclick = async () => {
     if (!confirm("Excluir este benefício?")) return;
-    await supabase.from("benefits").delete().eq("id", b.dataset.benDel);
+    const { error } = await supabase.from("benefits").delete().eq("id", b.dataset.benDel);
+    if (error) return showToast("Não consegui excluir: " + error.message);
     loadAdminBenefits(); await loadAll(); renderBenefits();
   });
 }
@@ -927,8 +937,8 @@ function renderCalendarAdmin() {
 
 // ---------- eventos ----------
 function bindEvents() {
-  $("cal-prev").onclick = () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); renderCalendar(); };
-  $("cal-next").onclick = () => { calCursor = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); renderCalendar(); };
+  $("cal-prev").onclick = () => { const now = new Date(); const min = new Date(now.getFullYear(), now.getMonth(), 1); const prev = new Date(calCursor.getFullYear(), calCursor.getMonth() - 1, 1); if (prev < min) return showToast("Esse mês já passou."); calCursor = prev; renderCalendar(); };
+  $("cal-next").onclick = () => { const now = new Date(); const max = new Date(now.getFullYear(), now.getMonth() + 5, 1); const next = new Date(calCursor.getFullYear(), calCursor.getMonth() + 1, 1); if (next > max) return showToast("Agendamentos abertos até 180 dias."); calCursor = next; renderCalendar(); };
   $("back-to-1").onclick = goBackStep;
   $("back-to-2").onclick = goBackStep;
   $("back-to-list").onclick = goBackStep;
@@ -1021,8 +1031,8 @@ function bindEvents() {
     await installPrompt.userChoice;
     installPrompt = null; show(installBtn, false);
   };
-  if (supabase) supabase.auth.onAuthStateChange(() => {
-    if (isAdminRoute()) { adminVisible = null; showAdmin(true); }
+  if (supabase) supabase.auth.onAuthStateChange((event) => {
+    if (isAdminRoute() && ["INITIAL_SESSION", "SIGNED_IN", "SIGNED_OUT"].includes(event)) { adminVisible = null; showAdmin(true); }
   });
   $("admin-bookings-refresh").onclick = loadAdminBookings;
   $("admin-bookings-date").onchange = loadAdminBookings;
@@ -1046,7 +1056,7 @@ function bindEvents() {
       }
       const payload = {
         name,
-        price_cents: Math.round(Number($("svc-price").value || 0) * 100),
+        price_cents: Math.round(Number(String($("svc-price").value || 0).replace(",", ".")) * 100),
         duration_min: Number($("svc-duration").value || 60),
         description: $("svc-desc").value.trim(),
         image_url: imageUrl,
@@ -1077,7 +1087,8 @@ function bindEvents() {
   $("block-add").onclick = async () => {
     const date = $("block-date").value;
     if (!date) return;
-    await supabase.from("blocked_days").insert({ date, reason: $("block-reason").value.trim() });
+    const { error } = await supabase.from("blocked_days").insert({ date, reason: $("block-reason").value.trim() });
+    if (error) return showToast(/duplicate|unique/i.test(error.message) ? "Esse dia já está bloqueado." : "Não consegui bloquear: " + error.message);
     $("block-date").value = ""; $("block-reason").value = "";
     loadAdminHours(); await loadAll();
   };
@@ -1147,7 +1158,7 @@ function bindEvents() {
         address: $("st-address").value.trim(),
         instagram: $("st-instagram").value.trim(),
         pix_key: $("st-pix").value.trim(),
-        signal_percent: Number($("st-signal").value || 0),
+        signal_percent: Math.min(100, Math.max(0, Number($("st-signal").value || 0))),
         hero_image_url: heroUrl,
       };
       let { error } = await supabase.from("settings").update(payload).eq("id", 1);
