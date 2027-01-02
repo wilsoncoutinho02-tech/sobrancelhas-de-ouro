@@ -22,7 +22,7 @@ if (!/adm\.html$/.test(location.pathname)) {
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="S. Ouro ADM">
-<link rel="stylesheet" href="styles.css?v=20270101-adm-separado">
+<link rel="stylesheet" href="styles.css?v=20270101-pix-fix">
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
@@ -329,7 +329,7 @@ if (!/adm\.html$/.test(location.pathname)) {
   </main>
 </div>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="app.js?v=20270101-adm-separado"></script>
+<script type="module" src="app.js?v=20270101-pix-fix"></script>
 <script>
 // Splash do PWA: só na abertura (não no ADM, não a cada navegação interna).
 // Some sozinha mesmo se algo falhar; o app.js roda por baixo sem atraso.
@@ -350,7 +350,7 @@ if (!/adm\.html$/.test(location.pathname)) {
 // Service worker do PWA (caminho relativo: funciona no subpath do GitHub Pages).
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("sw.js?v=20270101-adm-separado").catch(function () {});
+    navigator.serviceWorker.register("sw.js?v=20270101-pix-fix").catch(function () {});
   });
 }
 </script>

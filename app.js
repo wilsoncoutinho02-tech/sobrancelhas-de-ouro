@@ -604,6 +604,7 @@ async function submitBooking() {
     });
     if (error) throw error;
     booking.client_name = name; booking.client_whatsapp = whats;
+    const signal = booking.signal_cents ?? signalPreview;
 
     const sync = await syncCalendar(booking);
     if (sync.synced) {
