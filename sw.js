@@ -3,19 +3,25 @@
 // cache-first só p/ ícones/logo. Supabase e qualquer outra origem: sempre rede.
 // Assets versionados (?v=...) têm de bater com o index.html; a cada publicação
 // que mexer em app.js/styles.css, suba a versão aqui, no index e no CACHE.
-const CACHE = "sdo-pwa-v11";
+const CACHE = "sdo-pwa-v13";
 const SHELL = [
   "./",
   "index.html",
-  "styles.css?v=20261231-frase",
-  "app.js?v=20261231-frase",
+  "styles.css?v=20270101-adm-separado",
+  "app.js?v=20270101-adm-separado",
   "config.js",
+  "adm.html",
   "manifest.webmanifest",
+  "manifest-adm.webmanifest",
   "assets/logo-s.jpg",
   "assets/icons/icon-192.png",
   "assets/icons/icon-512.png",
   "assets/icons/icon-maskable-512.png",
   "assets/icons/apple-touch-icon.png",
+  "assets/icons/icon-adm-192.png",
+  "assets/icons/icon-adm-512.png",
+  "assets/icons/icon-adm-maskable-512.png",
+  "assets/icons/apple-touch-icon-adm.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -66,6 +72,6 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((hit) => hit || caches.match("index.html")))
+      .catch(() => caches.match(req).then((hit) => hit || caches.match(/adm\.html$/.test(url.pathname) ? "adm.html" : "index.html")))
   );
 });

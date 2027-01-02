@@ -6,7 +6,7 @@
 <script>
 // A página da cliente sempre abre no topo; sem isso o navegador/PWA pode
 // restaurar a rolagem anterior e abrir já na parte de agendamento.
-if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
+if (!/adm\.html$/.test(location.pathname)) {
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   window.scrollTo(0, 0);
 }
@@ -21,7 +21,7 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="S. de Ouro">
-<link rel="stylesheet" href="styles.css?v=20261231-frase">
+<link rel="stylesheet" href="styles.css?v=20270101-adm-separado">
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
@@ -180,16 +180,34 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
     </footer>
   </main>
 
-  <!-- ============ PAINEL ADM (/adm) ============ -->
+  <!-- ============ PAINEL ADM (adm.html, separado) ============ -->
   <main id="view-admin" class="page admin" hidden>
     <header class="admin-head">
       <div>
         <h1>Painel ADM</h1>
-        <p class="muted">Sobrancelhas de Ouro — só você acessa por /adm</p>
+        <p class="muted">Sobrancelhas de Ouro — acesso separado, só com login autorizado</p>
       </div>
       <button id="admin-exit" class="btn-ghost">Ver página da cliente</button>
     </header>
     <p id="admin-config-warning" class="config-warning" hidden>Configure o Supabase (config.js) para o painel funcionar.</p>
+
+    <section id="admin-login" class="card" hidden>
+      <h2>Entrar</h2>
+      <button class="btn-dark full" type="button" id="admin-google-btn">Entrar com Google</button>
+      <p class="muted">Use a conta Google autorizada do estúdio. Outras contas não têm acesso.</p>
+      <button class="btn-ghost full" type="button" id="admin-install-btn" hidden>Instalar app ADM</button>
+      <div id="admin-denied" class="help" hidden>
+        <p><strong>Conta sem acesso.</strong> Você entrou com uma conta que não está na lista de administradores.</p>
+        <button class="btn-ghost" type="button" id="admin-denied-logout">Sair e trocar de conta</button>
+      </div>
+      <form id="admin-login-form" class="form-grid">
+        <label>E-mail <input id="admin-email" type="email" autocomplete="username" required></label>
+        <label>Senha <input id="admin-password" type="password" autocomplete="current-password" required></label>
+        <button class="btn-dark full" type="submit" id="admin-login-btn">Entrar no painel</button>
+      </form>
+    </section>
+    <div id="admin-panel" hidden>
+    <div class="row"><button id="admin-logout" class="btn-ghost">Sair</button></div>
 
     <nav class="tabs" id="admin-tabs">
       <button data-tab="bookings" class="active">Agendamentos</button>
@@ -306,10 +324,11 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
       </div>
       <p class="muted small">Desconectar aqui para de salvar novos eventos no Google Agenda. Não apaga os eventos já criados nem revoga a conexão do Google no Muse.</p>
     </section>
+    </div>
   </main>
 </div>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="app.js?v=20261231-frase"></script>
+<script type="module" src="app.js?v=20270101-adm-separado"></script>
 <script>
 // Splash do PWA: só na abertura (não no ADM, não a cada navegação interna).
 // Some sozinha mesmo se algo falhar; o app.js roda por baixo sem atraso.
@@ -318,7 +337,7 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
   if (!splash) return;
   var seen = false;
   try { seen = sessionStorage.getItem("sdo-splash-seen") === "1"; } catch (e) {}
-  if (seen || location.hash.indexOf("#/adm") === 0) { splash.remove(); return; }
+  if (seen || /adm\.html$/.test(location.pathname)) { splash.remove(); return; }
   try { sessionStorage.setItem("sdo-splash-seen", "1"); } catch (e) {}
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var hideAfter = reduced ? 500 : 3450;   // começa o fade (splash de ~4s)
@@ -330,7 +349,7 @@ if (location.hash.indexOf("#/adm") !== 0 && location.hash !== "#adm") {
 // Service worker do PWA (caminho relativo: funciona no subpath do GitHub Pages).
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
-    navigator.serviceWorker.register("sw.js?v=20261231-frase").catch(function () {});
+    navigator.serviceWorker.register("sw.js?v=20270101-adm-separado").catch(function () {});
   });
 }
 </script>

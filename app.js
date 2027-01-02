@@ -1,4 +1,4 @@
-// Sobrancelhas de Ouro — agendamento + ADM (/adm) — Supabase
+// Sobrancelhas de Ouro — agendamento público + ADM separado (adm.html) — Supabase
 // Frontend estático. Nenhuma chave real aqui: use config.js (ver README).
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 
@@ -141,7 +141,7 @@ function renderPixQr(payload) {
 function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function show(el, on) { if (el) el.hidden = !on; }
 
-// Ponto de extensão para login: hoje o ADM é por /adm (obscuridade).
+// ADM vive em adm.html (página/PWA separados); login Google + allowlist.
 // Para exigir login, ative o Supabase Auth e descomente a checagem abaixo.
 // async function isAdminAuthenticated() {
 //   if (!supabase) return false;
@@ -153,10 +153,10 @@ function show(el, on) { if (el) el.hidden = !on; }
 async function loadAll() {
   if (!supabase) return;
   const [s, svc, wh, bd, ben] = await Promise.all([
-    supabase.from("settings").select("*").eq("id", 1).maybeSingle(),
+    supabase.from("settings").select("id,studio_name,welcome_headline,tagline,whatsapp,address,instagram,pix_key,signal_percent,hero_image_url,calendar_connected").eq("id", 1).maybeSingle(),
     supabase.from("services").select("*").eq("active", true).order("sort_order").order("name"),
     supabase.from("working_hours").select("*").order("weekday"),
-    supabase.from("blocked_days").select("*").order("date"),
+    supabase.from("blocked_days").select("id,date").order("date"),
     supabase.from("benefits").select("*").eq("active", true).order("sort_order").order("title"),
   ]);
   if (s.data) settings = { ...settings, ...s.data };
@@ -171,7 +171,7 @@ async function loadBookingsForMonth(year, month) {
   const start = `${year}-${String(month + 1).padStart(2, "0")}-01`;
   const endDate = new Date(year, month + 1, 0);
   const end = toISODate(endDate);
-  const { data } = await supabase.from("bookings").select("*").gte("date", start).lte("date", end).in("status", ["pending", "confirmed"]);
+  const { data } = await supabase.rpc("public_busy_slots", { p_start: start, p_end: end });
   bookingsCache = data || [];
   return bookingsCache;
 }
@@ -198,7 +198,7 @@ async function loadBookingsForMonths(year, month, count) {
     const m = (month + k) % 12;
     const start = `${y}-${String(m + 1).padStart(2, "0")}-01`;
     const end = toISODate(new Date(y, m + 1, 0));
-    const { data } = await supabase.from("bookings").select("*").gte("date", start).lte("date", end).in("status", ["pending", "confirmed"]);
+    const { data } = await supabase.rpc("public_busy_slots", { p_start: start, p_end: end });
     all = all.concat(data || []);
   }
   bookingsCache = all;
@@ -412,6 +412,10 @@ function goBackStep() {
 // Voltar/avançar do navegador ou gesto do celular.
 function handleHistoryNavigation(event) {
   if (isAdminRoute()) { showAdmin(true); return; }
+  // Página pública: limpa qualquer hash de ADM herdado e nunca mostra painel.
+  if (/^#\/?adm$/.test(window.location.hash)) {
+    window.history.replaceState({ sdoView: "list" }, "", window.location.pathname + window.location.search);
+  }
   showAdmin(false);
   let name = event && event.state && BOOKING_VIEWS.includes(event.state.sdoView) ? event.state.sdoView : "list";
   if (!canShowBookingView(name)) {
@@ -578,7 +582,8 @@ async function submitBooking() {
   if (!selectedService || !selectedDate || !selectedTime) return fail("Escolha o procedimento, a data e o horário.");
   if (name.length < 2) return fail("Digite seu nome.");
   if (whats.length < 10) return fail("Digite seu WhatsApp.");
-  if (cpf.length !== 11) return fail("Digite seu CPF.");
+  const signalPreview = Math.round(selectedService.price_cents * (settings.signal_percent || 0) / 100);
+  if (signalPreview > 0 && cpf.length !== 11) return fail("Digite seu CPF para o sinal.");
   if (!supabase) return fail("Supabase não configurado. Configure o config.js (ver README).");
 
   const btn = $("confirm-booking");
@@ -592,32 +597,17 @@ async function submitBooking() {
       btn.disabled = false; btn.textContent = "Confirmar agendamento";
       return fail("Esse horário acabou de ser ocupado. Escolha outro horário, por favor.");
     }
-    // Cliente (upsert por WhatsApp)
-    let clientId = null;
-    const { data: existing } = await supabase.from("clients").select("id").eq("whatsapp", whats).maybeSingle();
-    if (existing) {
-      clientId = existing.id;
-      await supabase.from("clients").update({ name, cpf }).eq("id", clientId);
-    } else {
-      const { data: created } = await supabase.from("clients").insert({ name, whatsapp: whats, cpf }).select("id").single();
-      clientId = created ? created.id : null;
-    }
-    const startMin = timeToMin(selectedTime);
-    const endMin = startMin + (selectedService.duration_min || 60);
-    const signal = Math.round(selectedService.price_cents * (settings.signal_percent || 0) / 100);
-    const { data: booking, error } = await supabase.from("bookings").insert({
-      client_id: clientId, service_id: selectedService.id,
-      client_name: name, client_whatsapp: whats, client_cpf: cpf,
-      service_name: selectedService.name, price_cents: selectedService.price_cents,
-      duration_min: selectedService.duration_min,
-      date: toISODate(selectedDate), start_time: selectedTime, end_time: minToTime(endMin),
-      status: "pending", signal_cents: signal, calendar_synced: false,
-    }).select("*").single();
+    // Criação validada no servidor (preço/duração/sinal do banco).
+    const { data: booking, error } = await supabase.rpc("create_public_booking", {
+      p_service_id: selectedService.id, p_name: name, p_whatsapp: whats,
+      p_cpf: cpf, p_date: toISODate(selectedDate), p_start: selectedTime,
+    });
     if (error) throw error;
+    booking.client_name = name; booking.client_whatsapp = whats;
 
     const sync = await syncCalendar(booking);
     if (sync.synced) {
-      await supabase.from("bookings").update({ calendar_synced: true, calendar_event_id: sync.eventId }).eq("id", booking.id);
+      await supabase.rpc("mark_booking_calendar_synced", { p_booking_id: booking.id, p_event_id: sync.eventId });
       booking.calendar_synced = true;
     }
     lastBooking = booking;
@@ -652,15 +642,35 @@ async function submitBooking() {
 
 // ---------- ADM ----------
 function isAdminRoute() {
-  return window.location.pathname.replace(/\/$/, "").endsWith("/adm") || window.location.hash === "#/adm" || window.location.hash === "#adm";
+  // ADM é uma página separada (adm.html). Hash #/adm na página pública
+  // NUNCA abre o painel — voltar/avançar na cliente fica só no agendamento.
+  return /(?:^|\/)adm\.html$/.test(window.location.pathname);
 }
-function showAdmin(on) {
-  if (adminVisible === on) return; // popstate + hashchange podem disparar juntos
+async function adminSessionState() {
+  if (!supabase) return "none";
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) return "none";
+  const { data: ok } = await supabase.rpc("am_i_admin");
+  return ok === true ? "admin" : "denied";
+}
+async function adminSessionOk() { return (await adminSessionState()) === "admin"; }
+async function showAdmin(on) {
+  if (adminVisible === on) return;
   adminVisible = on;
   show($("view-booking"), !on);
   show($("view-admin"), on);
   show($("gold-stars"), !on && currentView === "list");
-  if (on) loadAdmin();
+  if (!on) return;
+  const state = await adminSessionState();
+  const ok = state === "admin";
+  show($("admin-login"), !ok);
+  show($("admin-denied"), state === "denied");
+  show($("admin-panel"), ok);
+  if (ok) {
+    const { data } = await supabase.from("settings").select("*").eq("id", 1).maybeSingle();
+    if (data) settings = { ...settings, ...data };
+    loadAdmin();
+  }
 }
 function switchTab(name) {
   document.querySelectorAll("#admin-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
@@ -960,14 +970,59 @@ function bindEvents() {
 
   // ADM
   $("admin-exit").onclick = () => {
-    // Sai do ADM mantendo o caminho atual (no GitHub Pages o site vive num
-    // subpath — ir para "/" tiraria a cliente do site) e registrando a
-    // etapa da cliente, pra o voltar do celular retornar ao painel.
-    window.history.pushState({ sdoView: currentView }, "", window.location.pathname + window.location.search);
-    showAdmin(false);
-    showView(currentView);
+    // replace (não push): voltar no navegador não retorna ao ADM.
+    window.location.replace(new URL("./", window.location.href).href);
   };
   document.querySelectorAll("#admin-tabs button").forEach((b) => b.onclick = () => switchTab(b.dataset.tab));
+  $("admin-login-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $("admin-login-btn"); btn.disabled = true;
+    const { error } = await supabase.auth.signInWithPassword({
+      email: $("admin-email").value.trim(), password: $("admin-password").value,
+    });
+    btn.disabled = false;
+    if (error) return showToast("E-mail ou senha incorretos.");
+    $("admin-password").value = "";
+    adminVisible = null; showAdmin(true);
+  };
+  $("admin-logout").onclick = async () => {
+    await supabase.auth.signOut();
+    adminVisible = null; showAdmin(true);
+  };
+  const deniedBtn = $("admin-denied-logout");
+  if (deniedBtn) deniedBtn.onclick = async () => {
+    await supabase.auth.signOut();
+    adminVisible = null; showAdmin(true);
+  };
+  const googleBtn = $("admin-google-btn");
+  if (googleBtn) googleBtn.onclick = async () => {
+    googleBtn.disabled = true;
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: new URL("adm.html", window.location.href).href,
+        queryParams: { prompt: "select_account" },
+      },
+    });
+    if (error) { googleBtn.disabled = false; showToast("Não consegui abrir o login Google: " + error.message); }
+  };
+  // Instalação do PWA ADM (manifest próprio em adm.html).
+  let installPrompt = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    if (!isAdminRoute()) return;
+    e.preventDefault(); installPrompt = e;
+    const b = $("admin-install-btn"); if (b) show(b, true);
+  });
+  const installBtn = $("admin-install-btn");
+  if (installBtn) installBtn.onclick = async () => {
+    if (!installPrompt) return showToast("No menu do navegador, toque em “Instalar app” / “Adicionar à tela inicial”.");
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null; show(installBtn, false);
+  };
+  if (supabase) supabase.auth.onAuthStateChange(() => {
+    if (isAdminRoute()) { adminVisible = null; showAdmin(true); }
+  });
   $("admin-bookings-refresh").onclick = loadAdminBookings;
   $("admin-bookings-date").onchange = loadAdminBookings;
   $("admin-bookings-status").onchange = loadAdminBookings;
@@ -1206,6 +1261,9 @@ async function boot() {
   renderBenefits();
   showAdmin(isAdminRoute());
   if (!isAdminRoute()) {
+    if (/^#\/?adm$/.test(window.location.hash)) {
+      window.history.replaceState({ sdoView: "list" }, "", window.location.pathname + window.location.search);
+    }
     // Semeia a entrada inicial do histórico como a lista de procedimentos:
     // a partir daqui, cada etapa empilha uma entrada e o voltar do celular
     // anda uma etapa por vez. No ADM a URL/estado ficam intactos.

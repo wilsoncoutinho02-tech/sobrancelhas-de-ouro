@@ -252,9 +252,9 @@ create trigger benefits_updated_at
 -- ROW LEVEL SECURITY
 -- Modelo inicial (MVP): leitura pública do que a página da cliente precisa,
 -- inserção pública de agendamentos/clientes, e escrita do ADM via anon key.
--- ATENÇÃO: /adm é obscuridade, não é autenticação. Antes de divulgar o
--- site, ative o Supabase Auth e troque as políticas de escrita pelas
--- políticas restritas comentadas abaixo.
+-- ATENÇÃO: políticas abaixo são o MVP aberto. A trava de produção é
+-- migrations/005a_security_additive.sql + 005b_security_lockdown.sql
+-- (login ADM + allowlist + RPCs). Não rode este schema em produção sem elas.
 -- ============================================================================
 alter table public.settings enable row level security;
 alter table public.services enable row level security;

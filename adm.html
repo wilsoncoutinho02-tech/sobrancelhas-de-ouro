@@ -1,0 +1,379 @@
+<!-- GERADO por scripts/build-adm.py a partir de index.html — não editar à mão -->
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+// A página da cliente sempre abre no topo; sem isso o navegador/PWA pode
+// restaurar a rolagem anterior e abrir já na parte de agendamento.
+if (!/adm\.html$/.test(location.pathname)) {
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  window.scrollTo(0, 0);
+}
+</script>
+<title>Sobrancelhas de Ouro — ADM</title>
+<meta name="description" content="Painel administrativo do Sobrancelhas de Ouro. Acesso restrito.">
+<link rel="manifest" href="manifest-adm.webmanifest">
+<meta name="theme-color" content="#0a0805">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-adm-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon-adm.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="S. Ouro ADM">
+<link rel="stylesheet" href="styles.css?v=20270101-adm-separado">
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+</head>
+<body>
+<!-- Tela de inicialização (splash) do PWA — some sozinha, ver script no fim do body -->
+<div id="splash" class="splash" aria-hidden="true">
+  <div class="splash-glow"></div>
+  <img class="splash-logo" src="assets/logo-s.jpg" alt="">
+  <p class="splash-name">Sobrancelhas <em>de Ouro</em></p>
+  <p class="splash-tagline">O OURO ESTÁ NOS DETALHES</p>
+</div>
+<div id="gold-stars" aria-hidden="true"></div>
+<div id="app">
+
+  <!-- ============ PÁGINA DA CLIENTE ============ -->
+  <main id="view-booking" class="page">
+    <div id="config-warning" class="config-warning" hidden>
+      Configure o Supabase: copie <code>config.example.js</code> para <code>config.js</code> e preencha a URL e a anon key. Veja o README.
+    </div>
+
+    <header class="topbar">
+      <span class="logo" id="studio-name">Sobrancelhas de Ouro</span>
+      <button class="loc-badge" id="loc-badge" type="button" hidden>📍 <span id="loc-badge-text"></span></button>
+      <div class="tooltip" id="loc-tooltip" hidden>
+        <strong>ONDE ESTAMOS</strong>
+        <p id="loc-tooltip-address"></p>
+      </div>
+    </header>
+
+    <section class="welcome" id="welcome-section">
+      <div class="hero-image-wrap">
+        <img id="hero-image" src="" alt="Sobrancelhas de Ouro" hidden>
+        <div id="hero-fallback" class="hero-fallback">✦</div>
+      </div>
+      <p class="welcome-label">BEM-VINDA</p>
+      <h1 class="welcome-headline" id="welcome-headline">O estúdio número 1 em design de sobrancelhas</h1>
+      <p id="studio-tagline" class="tagline">O ouro está nos detalhes</p>
+    </section>
+
+    <div class="stars-row" id="stars-row">
+      <span class="stars" aria-label="Avaliação 5 de 5">★★★★★</span>
+      <button class="link-btn stars-btn" id="stars-btn" type="button">toque nas estrelas pra conhecer a gente ✨</button>
+      <div class="tooltip stars-tooltip" id="stars-tooltip" hidden>
+        <strong>Experiência também</strong>
+        <p>Cuidado em cada detalhe, do atendimento ao acabamento — uma experiência feita para realçar o seu olhar.</p>
+      </div>
+    </div>
+
+    <section class="card benefits-card" id="benefits-card" hidden>
+      <h2>O que você recebe</h2>
+      <div id="benefits-list" class="benefits"></div>
+    </section>
+
+    <section class="card nextslot-card" id="nextslot-card" hidden>
+      <div class="nextslot-info">
+        <span class="nextslot-label">PRÓXIMO HORÁRIO</span>
+        <strong id="nextslot-value">carregando…</strong>
+      </div>
+      <button class="btn-dark nextslot-btn" id="nextslot-btn" type="button">Agendar</button>
+    </section>
+
+    <section class="card" id="steps-card">
+      <ol class="steps" id="steps">
+        <li data-step="1" class="active"><span class="step-dot">1</span><span>Procedimento</span></li>
+        <li data-step="2"><span class="step-dot">2</span><span>Data</span></li>
+        <li data-step="3"><span class="step-dot">3</span><span>Sinal</span></li>
+      </ol>
+
+      <!-- Passo 1 -->
+      <div id="step-1" class="step">
+        <div class="services-head">
+          <h2>Agende agora ↓</h2>
+        </div>
+        <p class="muted">Escolha o procedimento para ver os horários livres.</p>
+        <div id="services-list" class="services"></div>
+        <div id="services-empty" class="empty" hidden>
+          Nenhum procedimento cadastrado ainda.<br>
+          O estúdio está configurando a agenda — volte em breve.
+        </div>
+        <button class="btn-services-all" id="services-all" type="button" aria-expanded="false" hidden>✦ Ver todos os procedimentos</button>
+      </div>
+
+      <!-- Detalhe do serviço -->
+      <div id="step-detail" class="step" hidden>
+        <button class="link-btn back-btn" id="back-to-list" type="button">← Voltar aos procedimentos</button>
+        <div id="service-detail"></div>
+      </div>
+
+      <!-- Passo 2 -->
+      <div id="step-2" class="step" hidden>
+        <button class="link-btn back-btn" id="back-to-1" type="button">← Voltar ao procedimento</button>
+        <h2 id="selected-service-title">Escolha a data</h2>
+        <p class="muted" id="selected-service-meta"></p>
+        <div class="calendar-head">
+          <button id="cal-prev" aria-label="Mês anterior">‹</button>
+          <strong id="cal-title">Dezembro 2026</strong>
+          <button id="cal-next" aria-label="Próximo mês">›</button>
+        </div>
+        <div class="weekdays"><span>D</span><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span>S</span></div>
+        <div id="calendar-grid" class="calendar-grid"></div>
+        <h3>Horários <span id="slots-day-label" class="muted"></span></h3>
+        <p id="slots-loading" class="muted" hidden>buscando horários…</p>
+        <div id="slots-list" class="slots"></div>
+        <p id="slots-empty" class="empty" hidden>100% horários preenchidos para este dia.</p>
+        <p id="slots-closed" class="empty" hidden>Estúdio fechado neste dia.</p>
+        <button id="to-step-3" class="btn-dark">Continuar</button>
+      </div>
+
+      <!-- Passo 3 -->
+      <div id="step-3" class="step" hidden>
+        <button class="link-btn back-btn" id="back-to-2" type="button">← Voltar à data e horário</button>
+        <h2>Seus dados</h2>
+        <p class="muted"><strong>Quase lá! ✨</strong><br>Só seus dados pra garantir o horário</p>
+        <div id="booking-summary" class="summary"></div>
+        <label class="caps">Seu nome
+          <input id="f-name" type="text" placeholder="Como podemos te chamar?" autocomplete="name">
+        </label>
+        <label class="caps">Seu WhatsApp
+          <span class="phone-wrap"><span class="phone-prefix">+55</span><input id="f-whats" type="tel" placeholder="(31) 9 9999-9999" autocomplete="tel"></span>
+          <small>Usamos seu WhatsApp só pra confirmar e lembrar do seu horário. Nada de spam.</small>
+        </label>
+        <label class="caps">Seu CPF
+          <input id="f-cpf" type="text" placeholder="000.000.000-00" inputmode="numeric">
+          <small>Usado só para emitir a cobrança do sinal.</small>
+        </label>
+        <button id="confirm-booking" class="btn-dark">Confirmar agendamento</button>
+      </div>
+
+      <!-- Confirmação -->
+      <div id="step-done" class="step" hidden>
+        <div class="done-icon">✓</div>
+        <h2>Agendamento recebido!</h2>
+        <p class="muted">A confirmação do seu agendamento vai ser enviada pelo WhatsApp.</p>
+        <div id="done-summary" class="summary"></div>
+        <p id="done-signal" class="signal" hidden></p>
+        <div id="done-pix" class="pix-box" hidden>
+          <h3>Pague o sinal via Pix</h3>
+          <img id="done-pix-qr" alt="QR Code Pix" width="180" height="180">
+          <p class="muted small">Escaneie o QR Code no app do seu banco, ou copie o código abaixo:</p>
+          <code id="done-pix-code" class="pix-code"></code>
+          <button id="done-pix-copy" class="btn-ghost" type="button">Copiar código Pix</button>
+        </div>
+        <p id="done-sync" class="muted"></p>
+        <a id="done-whats" class="btn-whats" href="#" target="_blank" rel="noopener">Confirmar pelo WhatsApp do estúdio</a>
+        <a id="done-my-whats" class="btn-ghost" href="#" target="_blank" rel="noopener">Receber no meu WhatsApp</a>
+        <button id="new-booking" class="btn-ghost">Fazer outro agendamento</button>
+      </div>
+    </section>
+
+    <a id="float-whats" class="bee-float" href="#" target="_blank" rel="noopener" aria-label="Falar com a Bee no WhatsApp"><span class="bee-bubble">Fale com a Bee</span><span class="bee-avatar"><img src="https://zgttoryrnkemfepzawfb.supabase.co/storage/v1/object/public/studio-images/avatars/bee-avatar.png?v=20261231-bee" alt="Bee — atendente do estúdio" width="56" height="56"></span></a>
+
+    <footer class="footer" id="booking-footer">
+      <p id="footer-address"></p>
+      <p id="footer-hours" class="muted"></p>
+      <p class="muted small">Sobrancelhas de Ouro — agendamento online · <a href="privacidade.html">Política de Privacidade</a></p>
+    </footer>
+  </main>
+
+  <!-- ============ PAINEL ADM (adm.html, separado) ============ -->
+  <main id="view-admin" class="page admin" hidden>
+    <header class="admin-head">
+      <div>
+        <h1>Painel ADM</h1>
+        <p class="muted">Sobrancelhas de Ouro — acesso separado, só com login autorizado</p>
+      </div>
+      <button id="admin-exit" class="btn-ghost">Ver página da cliente</button>
+    </header>
+    <p id="admin-config-warning" class="config-warning" hidden>Configure o Supabase (config.js) para o painel funcionar.</p>
+
+    <section id="admin-login" class="card" hidden>
+      <h2>Entrar</h2>
+      <button class="btn-dark full" type="button" id="admin-google-btn">Entrar com Google</button>
+      <p class="muted">Use a conta Google autorizada do estúdio. Outras contas não têm acesso.</p>
+      <button class="btn-ghost full" type="button" id="admin-install-btn" hidden>Instalar app ADM</button>
+      <div id="admin-denied" class="help" hidden>
+        <p><strong>Conta sem acesso.</strong> Você entrou com uma conta que não está na lista de administradores.</p>
+        <button class="btn-ghost" type="button" id="admin-denied-logout">Sair e trocar de conta</button>
+      </div>
+      <form id="admin-login-form" class="form-grid">
+        <label>E-mail <input id="admin-email" type="email" autocomplete="username" required></label>
+        <label>Senha <input id="admin-password" type="password" autocomplete="current-password" required></label>
+        <button class="btn-dark full" type="submit" id="admin-login-btn">Entrar no painel</button>
+      </form>
+    </section>
+    <div id="admin-panel" hidden>
+    <div class="row"><button id="admin-logout" class="btn-ghost">Sair</button></div>
+
+    <nav class="tabs" id="admin-tabs">
+      <button data-tab="bookings" class="active">Agendamentos</button>
+      <button data-tab="services">Procedimentos</button>
+      <button data-tab="hours">Horários</button>
+      <button data-tab="benefits">Benefícios</button>
+      <button data-tab="studio">Estúdio</button>
+      <button data-tab="calendar">Google Agenda</button>
+    </nav>
+
+    <section id="tab-bookings" class="card admin-tab">
+      <h2>Agendamentos</h2>
+      <div class="row">
+        <label>Dia <input type="date" id="admin-bookings-date"></label>
+        <select id="admin-bookings-status">
+          <option value="">Todos os status</option>
+          <option value="pending">Pendente</option>
+          <option value="confirmed">Confirmado</option>
+          <option value="cancelled">Cancelado</option>
+          <option value="completed">Concluído</option>
+        </select>
+        <button id="admin-bookings-refresh" class="btn-ghost">Atualizar</button>
+      </div>
+      <div id="admin-bookings-list"></div>
+    </section>
+
+    <section id="tab-services" class="card admin-tab" hidden>
+      <h2>Procedimentos</h2>
+      <form id="service-form" class="form-grid">
+        <input type="hidden" id="svc-id">
+        <label>Nome <input id="svc-name" required placeholder="Ex.: Design de Sobrancelhas"></label>
+        <label>Preço (R$) <input id="svc-price" type="number" min="0" step="0.01" placeholder="80,00"></label>
+        <label>Duração (min) <input id="svc-duration" type="number" min="5" step="5" value="60"></label>
+        <label class="full">Descrição <textarea id="svc-desc" rows="2"></textarea></label>
+        <label class="full">Itens incluídos (um por linha) <textarea id="svc-included" rows="3" placeholder="Design&#10;Higienização&#10;Finalização"></textarea></label>
+        <label><input type="checkbox" id="svc-active" checked> Ativo (visível para clientes)</label>
+        <label class="full">Imagem do procedimento
+          <input id="svc-image" type="file" accept="image/*">
+          <small>Enviada para o Storage do Supabase (bucket studio-images). Aparece na tela de detalhe do procedimento.</small>
+        </label>
+        <img id="svc-preview" class="preview" hidden alt="">
+        <button class="btn-ghost full" type="button" id="svc-remove-image">Remover imagem</button>
+        <button class="btn-dark full" type="submit">Salvar procedimento</button>
+        <button class="btn-ghost full" type="button" id="svc-clear">Limpar formulário</button>
+      </form>
+      <div id="admin-services-list"></div>
+    </section>
+
+    <section id="tab-hours" class="card admin-tab" hidden>
+      <h2>Horários de funcionamento</h2>
+      <p class="muted">Defina abertura, fechamento e o almoço (opcional) por dia da semana. Com almoço, o último atendimento da manhã termina até o início dele e a tarde recomeça no fim do almoço. Dias bloqueados (feriado, folga) vão abaixo.</p>
+      <div id="admin-hours-list"></div>
+      <h3>Bloquear um dia</h3>
+      <div class="row">
+        <input type="date" id="block-date">
+        <input id="block-reason" placeholder="Motivo (ex.: feriado)">
+        <button id="block-add" class="btn-dark">Bloquear dia</button>
+      </div>
+      <div id="admin-blocked-list"></div>
+    </section>
+
+    <section id="tab-benefits" class="card admin-tab" hidden>
+      <h2>Benefícios — “O que você recebe”</h2>
+      <form id="benefit-form" class="form-grid">
+        <input type="hidden" id="ben-id">
+        <label>Título <input id="ben-title" required placeholder="Ex.: Atendimento personalizado"></label>
+        <label class="full">Texto <textarea id="ben-desc" rows="2"></textarea></label>
+        <label>Imagem
+          <input id="ben-image" type="file" accept="image/*">
+          <small>Enviada para o Storage do Supabase (bucket studio-images).</small>
+        </label>
+        <img id="ben-preview" class="preview" hidden alt="">
+        <button class="btn-dark full" type="submit">Salvar benefício</button>
+        <button class="btn-ghost full" type="button" id="ben-clear">Limpar formulário</button>
+      </form>
+      <div id="admin-benefits-list"></div>
+    </section>
+
+    <section id="tab-studio" class="card admin-tab" hidden>
+      <h2>Estúdio</h2>
+      <form id="studio-form" class="form-grid">
+        <label>Nome do estúdio <input id="st-name"></label>
+        <label class="full">Frase principal da página inicial <input id="st-headline" maxlength="120" placeholder="O estúdio número 1 em design de sobrancelhas"></label>
+        <label>Frase de destaque <input id="st-tagline"></label>
+        <label>WhatsApp (só números, com DDD e país) <input id="st-whats" placeholder="5531999999999"></label>
+        <label>Endereço <input id="st-address"></label>
+        <label>Instagram <input id="st-instagram" placeholder="@sobrancelhasdeouro"></label>
+        <label>Chave Pix <input id="st-pix"></label>
+        <label>% do sinal <input id="st-signal" type="number" min="0" max="100" value="0"></label>
+        <label class="full">Imagem da página inicial
+          <input id="st-hero" type="file" accept="image/*">
+        </label>
+        <img id="st-hero-preview" class="preview" hidden alt="">
+        <button class="btn-ghost" type="button" id="st-hero-reset">Voltar à imagem padrão</button>
+        <button class="btn-dark full" type="submit">Salvar dados do estúdio</button>
+      </form>
+      <p id="studio-saved" class="ok" hidden>Salvo!</p>
+    </section>
+
+    <section id="tab-calendar" class="card admin-tab" hidden>
+      <h2>Google Agenda</h2>
+      <p class="muted">Cada novo agendamento cria um evento no Google Agenda quando conectado. Se não estiver conectado, o agendamento continua salvo no Supabase com o selo “não sincronizado”.</p>
+      <p>Status: <strong id="cal-status">não verificado</strong></p>
+      <p>Conta conectada: <strong id="cal-account">—</strong></p>
+      <div class="row">
+        <button id="cal-verify" class="btn-dark">Verificar conexão</button>
+        <button id="cal-resync" class="btn-ghost">Sincronizar pendentes</button>
+        <button id="cal-connect" class="btn-ghost">Conectar / adicionar conta</button>
+        <button id="cal-disconnect" class="btn-ghost">Deslogar / desconectar</button>
+      </div>
+      <div id="cal-connect-help" class="help" hidden>
+        <p><strong>Para conectar de verdade:</strong> crie as credenciais no Google Cloud Console (Calendar API), gere o refresh token autorizando <strong>na conta dona da agenda</strong> (a da Beatriz — é na agenda dela que os eventos caem), configure as secrets <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GOOGLE_REFRESH_TOKEN</code> e <code>GOOGLE_CALENDAR_ID</code> no Supabase, faça o deploy da Edge Function <code>create-calendar-event</code> e depois clique em “Verificar conexão” e em “Sincronizar pendentes”.</p>
+        <p>Veja o passo 7 do README.</p>
+      </div>
+      <p class="muted small">Desconectar aqui para de salvar novos eventos no Google Agenda. Não apaga os eventos já criados nem revoga a conexão do Google no Muse.</p>
+    </section>
+    </div>
+  </main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="app.js?v=20270101-adm-separado"></script>
+<script>
+// Splash do PWA: só na abertura (não no ADM, não a cada navegação interna).
+// Some sozinha mesmo se algo falhar; o app.js roda por baixo sem atraso.
+(function () {
+  var splash = document.getElementById("splash");
+  if (!splash) return;
+  var seen = false;
+  try { seen = sessionStorage.getItem("sdo-splash-seen") === "1"; } catch (e) {}
+  if (seen || /adm\.html$/.test(location.pathname)) { splash.remove(); return; }
+  try { sessionStorage.setItem("sdo-splash-seen", "1"); } catch (e) {}
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var hideAfter = reduced ? 500 : 3450;   // começa o fade (splash de ~4s)
+  var removeAfter = reduced ? 750 : 4000; // sai do DOM
+  setTimeout(function () { splash.classList.add("splash-hide"); }, hideAfter);
+  setTimeout(function () { splash.remove(); }, removeAfter);
+  setTimeout(function () { if (splash.parentNode) splash.remove(); }, 6000); // segurança
+})();
+// Service worker do PWA (caminho relativo: funciona no subpath do GitHub Pages).
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js?v=20270101-adm-separado").catch(function () {});
+  });
+}
+</script>
+<script>
+// Minúsculas estrelas douradas: geradas uma vez, só opacity/transform (leve no celular).
+(function(){
+  var box=document.getElementById("gold-stars"); if(!box) return;
+  var seed=20261230; function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
+  var n=window.innerWidth<520?64:90, frag=document.createDocumentFragment();
+  for(var i=0;i<n;i++){
+    var s=document.createElement("i"), size=(1.5+rnd()*2.2).toFixed(1);
+    s.style.width=s.style.height=size+"px";
+    s.style.left=(rnd()*100).toFixed(2)+"%";
+    s.style.top=(rnd()*100).toFixed(2)+"%";
+    s.style.setProperty("--d",(2.6+rnd()*3.4).toFixed(2)+"s");
+    s.style.setProperty("--delay",(-rnd()*6).toFixed(2)+"s");
+    s.style.setProperty("--drift",(20+rnd()*22).toFixed(1)+"s");
+    s.style.setProperty("--dx",((rnd()*24)-12).toFixed(1)+"px");
+    s.style.setProperty("--dy",(-8-rnd()*18).toFixed(1)+"px");
+    frag.appendChild(s);
+  }
+  box.appendChild(frag);
+})();
+</script>
+</body>
+</html>
